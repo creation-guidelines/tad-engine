@@ -42,6 +42,20 @@ named queries an agent answers by - is grown on top of it by
 [ideal-knowledge-base](https://github.com/grenudi/ideal-knowledge-base), which pins tad as tad's own
 consumers do. This took the place of text-as-data-template's scaffold (decision `2026-11-17-tad-init`).
 
+## Where the base is
+
+tad, run anywhere inside a repository, finds its base by itself - no start line or CI step has to cd.
+It walks up from the current folder to the repository's root for the nearest `tables.toml`; where there
+is none, it reads `tad.toml` at the repository's root:
+
+```toml
+base = "knowledge-base"   # the folder the base lives in (default: the root)
+```
+
+The folder's name is free; one outside the repository is refused. `tad init DIR` in a folder of a
+repository writes this `tad.toml` where there is none yet, and nothing for a base at the root. With
+`--tables` given, tad looks for nothing (decision `2026-12-02-a-base-may-live-in-a-folder`).
+
 ## Named statements
 
 What a place asks of its data, and how it writes it, is kept as SQL files beside `tables.toml`:

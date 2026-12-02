@@ -101,7 +101,7 @@ contract! {
         default:     Some(String::new()),
         subcommands: &[Command::Check, Command::Canon, Command::Set, Command::Sql, Command::Query, Command::Record, Command::Statements, Command::Render],
         arg:         Some(Arg { value_name: "FILE", ..Arg::long("tables") }),
-        summary:     "The declaration (default: tables.toml); named statements are kept beside it",
+        summary:     "The declaration (default: tables.toml in the base - the nearest folder up holding one, else the folder tad.toml at the repository root names as base); named statements are kept beside it",
         ..Input::EMPTY
     };
 
@@ -112,7 +112,7 @@ contract! {
         default:     Some(String::new()),
         subcommands: &[Command::Check, Command::Canon, Command::Set, Command::Sql, Command::Query, Command::Record, Command::Render],
         arg:         Some(Arg { value_name: "DIR", ..Arg::long("data") }),
-        summary:     "The folder holding one TABLE.json file per table (default: data)",
+        summary:     "The folder holding one TABLE.json file per table (default: data in the base)",
         ..Input::EMPTY
     };
 
@@ -142,7 +142,7 @@ contract! {
         ty:          Type::Path,
         subcommands: &[Command::Render],
         arg:         Some(Arg { value_name: "DIR", ..Arg::long("docs") }),
-        summary:     "Where the pages are written (default: docs)",
+        summary:     "Where the pages are written (default: docs in the base)",
         ..Input::EMPTY
     };
 
