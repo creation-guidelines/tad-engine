@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.0](https://github.com/creation-guidelines/tad-engine/compare/tad-v0.7.1...tad-v0.8.0) (2026-12-02)
+
+
+### Features
+
+* tad finds its base anywhere in a repository: walk up for tables.toml, else tad.toml's base ([#95](https://github.com/creation-guidelines/tad-engine/issues/95)) ([109e0d4](https://github.com/creation-guidelines/tad-engine/commit/109e0d41da12cadce85b0585a7e5f1f6505c8712))
+
 ## [0.7.1](https://github.com/creation-guidelines/tad-engine/compare/tad-v0.7.0...tad-v0.7.1) (2026-11-17)
 
 
