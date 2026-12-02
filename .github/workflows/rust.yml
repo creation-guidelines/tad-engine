@@ -17,4 +17,5 @@ jobs:
       - uses: actions/checkout@v4
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo run --locked -- engine   # the pinned DuckDB, which the tests that ask tad q need
       - run: cargo test --locked

@@ -139,7 +139,17 @@ fn run() -> Result<()> {
     // what tad's contract does not read: a named statement's parameters, and a SQL statement that
     // begins with a comment (it looks like a flag)
     let tables_given = flag_value(&args, "tables");
-    let tables = PathBuf::from(tables_given.as_deref().unwrap_or("tables.toml"));
+    // with no --tables, the base is found from here: walking up, else tad.toml's base (empty: here)
+    let base = if tables_given.is_none() && Contract::TABLES.subcommands.contains(&command) {
+        let cwd = std::env::current_dir().context("reading the current folder")?;
+        tad::base::find(&cwd)?.unwrap_or_default()
+    } else {
+        PathBuf::new()
+    };
+    let tables = tables_given
+        .as_deref()
+        .map(PathBuf::from)
+        .unwrap_or_else(|| base.join("tables.toml"));
     let mut named: Option<(statements::Statement, Vec<(String, String)>)> = None;
     let mut sql_text: Option<String> = None;
     // and set's repeated --key and --set: argenv keeps the last of a repeated flag
@@ -190,7 +200,7 @@ fn run() -> Result<()> {
             .get_from_or_default(&resolved)
             .filter(|v| !v.is_empty())
     };
-    let data = PathBuf::from(get(&Contract::DATA).unwrap_or_else(|| "data".into()));
+    let data = get(&Contract::DATA).map_or_else(|| base.join("data"), PathBuf::from);
     let format = get(&Contract::FORMAT);
     let many = |key: &str| -> Vec<String> {
         repeated
@@ -205,10 +215,14 @@ fn run() -> Result<()> {
             let dir = PathBuf::from(get(&Contract::DIR).context("init needs a DIR (. for here)")?);
             let written = tad::init::init(&dir, env!("CARGO_PKG_VERSION"))?;
             println!(
-                "a bare database in {}: {}\nnext: declare its tables in tables.toml; after each change tad canon && tad render; commit it all",
+                "a bare database in {}: {}",
                 dir.display(),
                 written.join(", ")
             );
+            if let Some(line) = tad::base::declare_for_init(&dir)? {
+                println!("{line}");
+            }
+            println!("next: declare its tables in tables.toml; after each change tad canon && tad render; commit it all");
         }
         Command::Declare => {
             let from = get(&Contract::FROM_SQL).context("declare needs --from-sql FILE")?;
@@ -255,7 +269,7 @@ fn run() -> Result<()> {
                     list.push(n.to_string());
                 }
             }
-            let docs = PathBuf::from(get(&Contract::DOCS).unwrap_or_else(|| "docs".into()));
+            let docs = get(&Contract::DOCS).map_or_else(|| base.join("docs"), PathBuf::from);
             println!(
                 "{}",
                 tad::render::render(&data, &declaration(&tables)?, &docs, &list)?
