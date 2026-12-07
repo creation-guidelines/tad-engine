@@ -142,7 +142,7 @@ contract! {
         ty:          Type::Path,
         subcommands: &[Command::Render],
         arg:         Some(Arg { value_name: "DIR", ..Arg::long("docs") }),
-        summary:     "Where the pages are written (default: docs in the base)",
+        summary:     "Where the pages are written (default: docs in the base; nowhere where tad.toml says pages = \"on-demand\")",
         ..Input::EMPTY
     };
 

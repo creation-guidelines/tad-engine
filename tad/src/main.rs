@@ -269,7 +269,20 @@ fn run() -> Result<()> {
                     list.push(n.to_string());
                 }
             }
-            let docs = get(&Contract::DOCS).map_or_else(|| base.join("docs"), PathBuf::from);
+            let docs = match get(&Contract::DOCS) {
+                Some(dir) => PathBuf::from(dir),
+                // with --tables given tad looks for nothing, tad.toml included: the pages are kept
+                None if tables_given.is_none()
+                    && tad::base::pages(Path::new("."))? == tad::base::Pages::OnDemand =>
+                {
+                    println!(
+                        "the pages are made on demand (tad.toml: pages = \"on-demand\"): nothing written; \
+                         tad render --docs DIR makes them in DIR"
+                    );
+                    return Ok(());
+                }
+                None => base.join("docs"),
+            };
             println!(
                 "{}",
                 tad::render::render(&data, &declaration(&tables)?, &docs, &list)?

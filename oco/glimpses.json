@@ -26,3 +26,4 @@
 {"id":"g-20261117-195304","at":"2026-11-17T19:53:04Z","by":"tad-ref-by-key","kind":"docs","summary":"fix: the table's one-field key names its rows to references (doc)"}
 {"id":"g-20261118-145321","at":"2026-11-18T14:53:21Z","by":"orchestration.a682c2","kind":"chore","summary":"tad's pin job follows linux-phone-oco's device-template and device bases"}
 {"id":"g-20261202-140250","at":"2026-12-02T14:02:50Z","by":"tad-engine builder: base in a folder","kind":"feat","summary":"tad finds its base from anywhere in a repository: walk up for tables.toml, else tad.toml's base"}
+{"id":"g-20261207-232932","at":"2026-12-07T23:29:32Z","by":"mll","kind":"feat","summary":"pages = \"on-demand\" in tad.toml: render writes no pages, --docs DIR makes them","advances":"backlog:pages-on-demand-by-key"}

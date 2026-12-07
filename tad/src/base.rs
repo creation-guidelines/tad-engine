@@ -6,6 +6,9 @@
 //!
 //! The key is tad's own, in tad's own file: tad is a general tool and couples to no layer built on it.
 //! The folder's name is free; it must be inside the repository, else tad refuses.
+//!
+//! The same file says where the base's table pages live: `pages = "on-demand"` keeps none in the base
+//! (decision 2026-12-08-pages-on-demand-by-key); the default, `"kept"`, renders them into its `docs/`.
 use anyhow::{bail, Context, Result};
 use serde::Deserialize;
 use std::path::{Component, Path, PathBuf};
@@ -17,6 +20,49 @@ pub const FILE: &str = "tad.toml";
 struct TadToml {
     /// The folder the base lives in, relative to the repository's root (default: the root).
     base: Option<String>,
+    /// Whether the table pages are kept in the base or made on demand (default: kept).
+    #[serde(default)]
+    pages: Pages,
+}
+
+/// Where a base's table pages live (decision 2026-12-08-pages-on-demand-by-key): `tad.toml`'s
+/// `pages = "kept" | "on-demand"`.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Pages {
+    /// Rendered into the base's `docs/` and committed with the data; CI holds them to the data.
+    #[default]
+    Kept,
+    /// Not kept: `tad render` writes nothing, `tad render --docs DIR` makes them in DIR when asked.
+    OnDemand,
+}
+
+/// `tad.toml` at `root`, or `None` where there is none.
+fn read(root: &Path) -> Result<Option<TadToml>> {
+    let file = root.join(FILE);
+    let text = match std::fs::read_to_string(&file) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e).with_context(|| format!("reading {}", file.display())),
+    };
+    toml::from_str(&text)
+        .map(Some)
+        .with_context(|| format!("reading {}", file.display()))
+}
+
+/// Where the pages of a base in `dir` live, as `tad.toml` at its repository's root says (kept, where
+/// there is no repository or no `tad.toml`). `dir` need not exist yet: the repository is looked for from
+/// the nearest folder of it that does, its real path, so that a `..` or a link leads where it truly goes.
+pub fn pages(dir: &Path) -> Result<Pages> {
+    let dir = std::path::absolute(dir).with_context(|| format!("reading {}", dir.display()))?;
+    let real = dir
+        .ancestors()
+        .find_map(|d| d.canonicalize().ok())
+        .with_context(|| format!("reading {}", dir.display()))?;
+    let Some(root) = repository_root(&real) else {
+        return Ok(Pages::Kept);
+    };
+    Ok(read(&root)?.map(|t| t.pages).unwrap_or_default())
 }
 
 /// The repository `dir` is in: the nearest folder up from it holding `.git` (a folder, or a worktree's
@@ -62,15 +108,9 @@ pub fn find(cwd: &Path) -> Result<Option<PathBuf>> {
 /// The base `tad.toml` at `root` names, checked to be inside the repository; `None` with no `tad.toml`,
 /// or with one that names the root (whose `tables.toml` the walk up has already looked for).
 pub fn declared(root: &Path) -> Result<Option<PathBuf>> {
-    let file = root.join(FILE);
-    let text = match std::fs::read_to_string(&file) {
-        Ok(t) => t,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(e).with_context(|| format!("reading {}", file.display())),
+    let Some(base) = read(root)?.and_then(|t| t.base) else {
+        return Ok(None);
     };
-    let t: TadToml =
-        toml::from_str(&text).with_context(|| format!("reading {}", file.display()))?;
-    let Some(base) = t.base else { return Ok(None) };
     let folder = inside(root, &base)?;
     Ok((!folder.as_os_str().is_empty()).then_some(folder))
 }
