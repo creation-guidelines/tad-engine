@@ -29,8 +29,12 @@ pub fn files(version: &str) -> Vec<(&'static str, String, bool)> {
 
 /// Starts a bare database in `dir`, refusing - and writing nothing - where any of its files is there
 /// already. Returns the paths written, the pages rendered from the empty declaration among them, so that
-/// the check CI runs holds from the first commit.
+/// the check CI runs holds from the first commit - none where the repository's tad.toml makes its pages on
+/// demand.
 pub fn init(dir: &Path, version: &str) -> Result<Vec<String>> {
+    // where the repository makes its pages on demand, a new base keeps none either; read first, so that
+    // a tad.toml that does not read leaves nothing written
+    let pages = crate::base::pages(dir)?;
     let files = files(version);
     let there: Vec<&str> = files
         .iter()
@@ -58,6 +62,9 @@ pub fn init(dir: &Path, version: &str) -> Result<Vec<String>> {
             std::fs::set_permissions(&to, std::fs::Permissions::from_mode(0o755))?;
         }
         written.push(path.to_string());
+    }
+    if pages == crate::base::Pages::OnDemand {
+        return Ok(written);
     }
     let declaration: crate::Declaration = toml::from_str(include_str!("init/tables.toml"))?;
     crate::render::render(

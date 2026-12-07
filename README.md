@@ -100,6 +100,17 @@ table (`from_id`, `to_id`, `relation`) folds into the pages it connects; a sourc
 `<x>_id` columns is drawn as a grid; a table named `about` heads the index. Output is deterministic,
 so CI can require the documents to be exactly what the data renders to.
 
+A base whose pages nobody reads from git makes them on demand instead, by one key in the repository's
+root `tad.toml`:
+
+```toml
+pages = "on-demand"   # default "kept": rendered into the base's docs/ and committed
+```
+
+Then `tad render` writes nothing and says so, `tad render --docs DIR` makes the pages in DIR when they
+are wanted, `tad init` renders none, and `tad check` and `tad canon` are unchanged; the CI step `tad
+init` writes still holds, checking the data's canonical form (decision `2026-12-08-pages-on-demand-by-key`).
+
 ## Presentation, declared as data
 
 With nothing declared, every table renders as above. A repository may declare in `tables.toml` how
