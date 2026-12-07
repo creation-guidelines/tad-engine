@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.0](https://github.com/creation-guidelines/tad-engine/compare/tad-v0.8.0...tad-v0.9.0) (2026-12-07)
+
+
+### Features
+
+* pages = "on-demand" in tad.toml: render writes no pages, --docs DIR makes them ([#97](https://github.com/creation-guidelines/tad-engine/issues/97)) ([c93b7b5](https://github.com/creation-guidelines/tad-engine/commit/c93b7b566d743f7e3c9a43814fe72f533af5da31))
+
 ## [0.8.0](https://github.com/creation-guidelines/tad-engine/compare/tad-v0.7.1...tad-v0.8.0) (2026-12-02)
 
 
