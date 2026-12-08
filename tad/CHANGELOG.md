@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.0](https://github.com/creation-guidelines/tad-engine/compare/tad-v0.9.0...tad-v0.10.0) (2026-12-08)
+
+
+### Features
+
+* tad publishes the schemas of tables.toml and tad.toml; tad init names it ([#100](https://github.com/creation-guidelines/tad-engine/issues/100)) ([61d8bb1](https://github.com/creation-guidelines/tad-engine/commit/61d8bb1d9f41bf66db257af22ff44c5a94daef1d))
+
 ## [0.9.0](https://github.com/creation-guidelines/tad-engine/compare/tad-v0.8.0...tad-v0.9.0) (2026-12-07)
 
 
