@@ -4,6 +4,7 @@ version = "0.9.0"
 edition = "2021"
 description = "An open, transparent, easily accessible database: text files in git, tables declared as data, every row checked"
 license = "MIT"
+repository = "https://github.com/creation-guidelines/tad-engine"
 
 [[bin]]
 name = "tad"
@@ -20,6 +21,8 @@ serde_json = "1"
 sqlparser = "0.59"
 toml = "0.8"
 fancy-regex = "0.14"
+schemars = "1"
+schema-from-types = { git = "https://github.com/grenudi/schema-from-types", tag = "v0.1.1" }
 unicode-width = "0.2"
 
 [package.metadata.deb]

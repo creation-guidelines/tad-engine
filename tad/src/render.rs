@@ -6,6 +6,7 @@
 use crate::{Declaration, Table};
 use anyhow::{bail, Context, Result};
 use fancy_regex::Regex as Fancy;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -816,7 +817,7 @@ impl<'a> Site<'a> {
 // list layout). Presentation is data like everything else, so no repository needs its own renderer.
 
 /// The index, and the words for relations.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default, JsonSchema)]
 pub struct SitePresentation {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
@@ -831,7 +832,7 @@ pub struct SitePresentation {
     pub relation_words: BTreeMap<String, [String; 2]>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default, JsonSchema)]
 pub struct IndexEntry {
     pub page: String,
     /// Count "N open of M": the rows whose field is not one of open_unless.
@@ -839,14 +840,14 @@ pub struct IndexEntry {
     pub count: Option<OpenCount>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default, JsonSchema)]
 pub struct OpenCount {
     pub field: String,
     pub open_unless: Vec<String>,
 }
 
 /// How one page reads.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default, JsonSchema)]
 pub struct Page {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
@@ -873,7 +874,7 @@ fn is_false(b: &bool) -> bool {
     !*b
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default, JsonSchema)]
 pub struct Group {
     pub value: String,
     pub heading: String,
@@ -881,7 +882,7 @@ pub struct Group {
 
 /// One thing a row shows: a field (or several, joined), as a plain paragraph or under a label; or the
 /// row's relations; or its sources.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default, JsonSchema)]
 pub struct Show {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub field: Option<String>,
@@ -896,7 +897,7 @@ pub struct Show {
 }
 
 /// A list page: each row one line - a link, then fields after it, then who cites it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default, JsonSchema)]
 pub struct ListLayout {
     /// [the field shown, the field linked to]
     pub link: [String; 2],

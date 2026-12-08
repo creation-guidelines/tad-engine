@@ -1,0 +1,40 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "TadToml",
+  "description": "tad's file at a repository's root, `tad.toml`; its schema is committed as schema/tad.schema.json.",
+  "type": "object",
+  "properties": {
+    "base": {
+      "description": "The folder the base lives in, relative to the repository's root (default: the root).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "pages": {
+      "description": "Whether the table pages are kept in the base or made on demand (default: kept).",
+      "allOf": [
+        {
+          "$ref": "#/definitions/Pages"
+        }
+      ]
+    }
+  },
+  "definitions": {
+    "Pages": {
+      "description": "Where a base's table pages live (decision 2026-12-08-pages-on-demand-by-key): `tad.toml`'s\n`pages = \"kept\" | \"on-demand\"`.",
+      "oneOf": [
+        {
+          "description": "Rendered into the base's `docs/` and committed with the data; CI holds them to the data.",
+          "type": "string",
+          "const": "kept"
+        },
+        {
+          "description": "Not kept: `tad render` writes nothing, `tad render --docs DIR` makes them in DIR when asked.",
+          "type": "string",
+          "const": "on-demand"
+        }
+      ]
+    }
+  }
+}

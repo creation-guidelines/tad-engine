@@ -5,14 +5,27 @@
 use anyhow::{bail, Context, Result};
 use std::path::Path;
 
-/// What a bare database is made of: where each file goes and what it holds.
+/// The schema of tables.toml at tad's release `version`: raw GitHub at its tag, the URL a declaration's
+/// first line names (the canon's practice schema-from-the-types).
+pub fn declaration_schema_url(version: &str) -> String {
+    schema_from_types::raw_url(
+        env!("CARGO_PKG_REPOSITORY"),
+        &format!("tad-v{version}"),
+        &format!("schema/{}", crate::DECLARATION_SCHEMA_FILE),
+    )
+}
+
+/// What a bare database is made of: where each file goes and what it holds; its tables.toml names, on its
+/// first line, the schema of the release that started it.
 pub fn files(version: &str) -> Vec<(&'static str, String, bool)> {
+    let tables = schema_from_types::named(
+        schema_from_types::Format::Toml,
+        include_str!("init/tables.toml"),
+        &declaration_schema_url(version),
+    )
+    .expect("a TOML file takes a schema line");
     vec![
-        (
-            "tables.toml",
-            include_str!("init/tables.toml").to_string(),
-            false,
-        ),
+        ("tables.toml", tables, false),
         ("data/.gitkeep", String::new(), false),
         (
             "bin/install-tad.sh",
@@ -93,8 +106,12 @@ mod tests {
         let d = scratch("bare");
         let written = init(&d, "9.8.7").unwrap();
         assert!(written.contains(&"tables.toml".to_string()));
-        let declaration: crate::Declaration =
-            toml::from_str(&std::fs::read_to_string(d.join("tables.toml")).unwrap()).unwrap();
+        let text = std::fs::read_to_string(d.join("tables.toml")).unwrap();
+        assert_eq!(
+            text.lines().next(),
+            Some("#:schema https://raw.githubusercontent.com/creation-guidelines/tad-engine/tad-v9.8.7/schema/tables.schema.json")
+        );
+        let declaration: crate::Declaration = toml::from_str(&text).unwrap();
         assert!(declaration.tables.is_empty());
         let (rows, problems) = crate::check(&d.join("data"), &declaration).unwrap();
         assert_eq!((rows, problems.len()), (0, 0));
