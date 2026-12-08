@@ -5,6 +5,7 @@
 //! anything the translation does not recognise is refused, never dropped.
 use anyhow::{bail, Context, Result};
 use regex::Regex;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
@@ -16,8 +17,12 @@ pub mod render;
 pub mod sql;
 pub mod statements;
 
+/// The name of tables.toml's schema under schema/ at the repository's root, generated from [`Declaration`]
+/// (the software-engineering canon's practice schema-from-the-types).
+pub const DECLARATION_SCHEMA_FILE: &str = "tables.schema.json";
+
 /// One field of a table.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default, JsonSchema)]
 pub struct Field {
     pub name: String,
     /// string, integer, number, boolean, date, datetime, or list (of strings)
@@ -42,7 +47,7 @@ fn is_false(b: &bool) -> bool {
 }
 
 /// One table: its fields, its key (a one-field key also names a row to the references that point at it), and pairs of fields that must differ in every row.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default, JsonSchema)]
 pub struct Table {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub key: Vec<String>,
@@ -61,20 +66,20 @@ pub struct Table {
 }
 
 /// Ids unique across several tables.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default, JsonSchema)]
 pub struct UniqueIds {
     pub tables: Vec<String>,
 }
 
 /// `field` ("table.field") names a row of one of `to` (by its key when that is one field, else by id); an empty value names nothing and passes.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default, JsonSchema)]
 pub struct Reference {
     pub field: String,
     pub to: Vec<String>,
 }
 
 /// Every row of `table` appears (by id) among the values of `within` ("table.field").
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default, JsonSchema)]
 pub struct AppearsIn {
     pub table: String,
     #[serde(rename = "in")]
@@ -82,7 +87,7 @@ pub struct AppearsIn {
 }
 
 /// In `table`, a relation of one of `kinds` is not also recorded the other way round.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default, JsonSchema)]
 pub struct NoMirror {
     pub table: String,
     pub from: String,
@@ -92,7 +97,7 @@ pub struct NoMirror {
 }
 
 /// Rules across tables.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default, JsonSchema)]
 pub struct Rules {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unique_ids: Vec<UniqueIds>,
@@ -114,7 +119,7 @@ impl Rules {
 }
 
 /// A repository's tables, declared as data.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default, JsonSchema)]
 pub struct Declaration {
     pub tables: BTreeMap<String, Table>,
     #[serde(default, skip_serializing_if = "Rules::is_empty")]
@@ -838,6 +843,16 @@ mod tests {
 CREATE TABLE sources(id VARCHAR PRIMARY KEY, title VARCHAR NOT NULL, url VARCHAR NOT NULL, "year" INTEGER, tags VARCHAR[] DEFAULT(main.list_value()) NOT NULL, CHECK(starts_with(url, 'https://')));;
 CREATE TABLE relations(from_id VARCHAR, to_id VARCHAR, relation VARCHAR, PRIMARY KEY(from_id, to_id, relation), CHECK((from_id != to_id)));;
 CREATE TABLE days(id VARCHAR PRIMARY KEY, entry_date DATE NOT NULL, readiness INTEGER, origin_year INTEGER, origin_author VARCHAR, CHECK(readiness BETWEEN 1 AND 9), CHECK(entry_date IS NOT NULL), CHECK(((origin_year IS NULL) OR (origin_author IS NOT NULL))), CHECK(((origin_year IS NULL) OR (origin_year BETWEEN 1950 AND 2100))));;"#;
+
+    /// The canon's practice schema-from-the-types: the committed schema is what the declaration's types
+    /// generate (`UPDATE_SCHEMAS=1 cargo test` renews it).
+    #[test]
+    fn the_schema_of_tables_toml_is_fresh() {
+        schema_from_types::hold::<Declaration>(&format!(
+            "../schema/{}",
+            crate::DECLARATION_SCHEMA_FILE
+        ));
+    }
 
     #[test]
     fn a_duckdb_schema_becomes_a_declaration() {

@@ -28,3 +28,5 @@
 {"id":"g-20261202-140250","at":"2026-12-02T14:02:50Z","by":"tad-engine builder: base in a folder","kind":"feat","summary":"tad finds its base from anywhere in a repository: walk up for tables.toml, else tad.toml's base"}
 {"id":"g-20261207-232932","at":"2026-12-07T23:29:32Z","by":"mll","kind":"feat","summary":"pages = \"on-demand\" in tad.toml: render writes no pages, --docs DIR makes them","advances":"backlog:pages-on-demand-by-key"}
 {"id":"g-20261208-205811","at":"2026-12-08T20:58:11Z","by":"mll","kind":"docs","summary":"backlog: tad publishes the schema of tables.toml and tad.toml","advances":"backlog:schema-of-the-declaration","touches":"backlog:schema-of-the-declaration"}
+{"id":"g-20261208-220451","at":"2026-12-08T22:04:51Z","by":"mll","kind":"docs","summary":"feat: tad publishes the schemas of tables.toml and tad.toml; tad init names it"}
+{"id":"g-20261208-220457","at":"2026-12-08T22:04:57Z","by":"mll","kind":"feat","summary":"tad publishes the schemas of tables.toml and tad.toml; tad init names it","advances":"backlog:schema-of-the-declaration"}

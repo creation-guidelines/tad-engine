@@ -1,0 +1,466 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Declaration",
+  "description": "A repository's tables, declared as data.",
+  "type": "object",
+  "properties": {
+    "pages": {
+      "description": "How each page reads (optional; a page not named renders as every page does).",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/definitions/Page"
+      }
+    },
+    "rules": {
+      "$ref": "#/definitions/Rules"
+    },
+    "site": {
+      "description": "How the index reads, and the words for relations (optional; see render).",
+      "anyOf": [
+        {
+          "$ref": "#/definitions/SitePresentation"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "tables": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/definitions/Table"
+      }
+    }
+  },
+  "required": [
+    "tables"
+  ],
+  "definitions": {
+    "AppearsIn": {
+      "description": "Every row of `table` appears (by id) among the values of `within` (\"table.field\").",
+      "type": "object",
+      "properties": {
+        "in": {
+          "type": "string"
+        },
+        "table": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "table",
+        "in"
+      ]
+    },
+    "Field": {
+      "description": "One field of a table.",
+      "type": "object",
+      "properties": {
+        "enum": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "maximum": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "minimum": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "name": {
+          "type": "string"
+        },
+        "pattern": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "starts_with": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "type": {
+          "description": "string, integer, number, boolean, date, datetime, or list (of strings)",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "type"
+      ]
+    },
+    "Group": {
+      "type": "object",
+      "properties": {
+        "heading": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "value",
+        "heading"
+      ]
+    },
+    "IndexEntry": {
+      "type": "object",
+      "properties": {
+        "count": {
+          "description": "Count \"N open of M\": the rows whose field is not one of open_unless.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/OpenCount"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "page": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "page"
+      ]
+    },
+    "ListLayout": {
+      "description": "A list page: each row one line - a link, then fields after it, then who cites it.",
+      "type": "object",
+      "properties": {
+        "after": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "cited_by": {
+          "type": "boolean"
+        },
+        "link": {
+          "description": "[the field shown, the field linked to]",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 2,
+          "minItems": 2
+        }
+      },
+      "required": [
+        "link"
+      ]
+    },
+    "NoMirror": {
+      "description": "In `table`, a relation of one of `kinds` is not also recorded the other way round.",
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "kinds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "table": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "table",
+        "from",
+        "to",
+        "kind",
+        "kinds"
+      ]
+    },
+    "OpenCount": {
+      "type": "object",
+      "properties": {
+        "field": {
+          "type": "string"
+        },
+        "open_unless": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "field",
+        "open_unless"
+      ]
+    },
+    "Page": {
+      "description": "How one page reads.",
+      "type": "object",
+      "properties": {
+        "group_by": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "groups": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Group"
+          }
+        },
+        "intro": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "list": {
+          "description": "A list instead of sections.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ListLayout"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "order_by": {
+          "description": "Fields to order the rows by; rows that tie keep their order in the file.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "show": {
+          "description": "What each row shows, in order.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Show"
+          }
+        },
+        "skip_empty_groups": {
+          "type": "boolean"
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "Reference": {
+      "description": "`field` (\"table.field\") names a row of one of `to` (by its key when that is one field, else by id); an empty value names nothing and passes.",
+      "type": "object",
+      "properties": {
+        "field": {
+          "type": "string"
+        },
+        "to": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "field",
+        "to"
+      ]
+    },
+    "Rules": {
+      "description": "Rules across tables.",
+      "type": "object",
+      "properties": {
+        "appears_in": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/AppearsIn"
+          }
+        },
+        "no_mirror": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/NoMirror"
+          }
+        },
+        "references": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Reference"
+          }
+        },
+        "unique_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/UniqueIds"
+          }
+        }
+      }
+    },
+    "Show": {
+      "description": "One thing a row shows: a field (or several, joined), as a plain paragraph or under a label; or the\nrow's relations; or its sources.",
+      "type": "object",
+      "properties": {
+        "field": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "relations": {
+          "type": "boolean"
+        },
+        "sources": {
+          "type": "boolean"
+        }
+      }
+    },
+    "SitePresentation": {
+      "description": "The index, and the words for relations.",
+      "type": "object",
+      "properties": {
+        "index": {
+          "description": "The pages on the index, in this order.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/IndexEntry"
+          }
+        },
+        "intro": {
+          "description": "Lines under the title, written one after another.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "relation_words": {
+          "description": "A relation kind -> [the words from its source, the words from its target].",
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 2,
+            "minItems": 2
+          }
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "Table": {
+      "description": "One table: its fields, its key (a one-field key also names a row to the references that point at it), and pairs of fields that must differ in every row.",
+      "type": "object",
+      "properties": {
+        "dated": {
+          "description": "The field a new row is dated by: `tad set` fills it with today's date when it adds a row.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "distinct": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 2,
+            "minItems": 2
+          }
+        },
+        "extra_fields": {
+          "description": "Rows may carry fields not declared here (a shared minimum that each project extends).",
+          "type": "boolean"
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Field"
+          }
+        },
+        "key": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "requires": {
+          "description": "Pairs (a, b): when a is given, b is required.",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 2,
+            "minItems": 2
+          }
+        }
+      },
+      "required": [
+        "fields"
+      ]
+    },
+    "UniqueIds": {
+      "description": "Ids unique across several tables.",
+      "type": "object",
+      "properties": {
+        "tables": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "tables"
+      ]
+    }
+  }
+}

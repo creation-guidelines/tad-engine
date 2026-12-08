@@ -16,7 +16,11 @@ use std::path::{Component, Path, PathBuf};
 /// tad's file at a repository's root.
 pub const FILE: &str = "tad.toml";
 
-#[derive(Debug, Default, Deserialize)]
+/// The name of its schema under schema/ at the repository's root, generated from [`TadToml`].
+pub const TAD_TOML_SCHEMA_FILE: &str = "tad.schema.json";
+
+/// tad's file at a repository's root, `tad.toml`; its schema is committed as schema/tad.schema.json.
+#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 struct TadToml {
     /// The folder the base lives in, relative to the repository's root (default: the root).
     base: Option<String>,
@@ -27,7 +31,7 @@ struct TadToml {
 
 /// Where a base's table pages live (decision 2026-12-08-pages-on-demand-by-key): `tad.toml`'s
 /// `pages = "kept" | "on-demand"`.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum Pages {
     /// Rendered into the base's `docs/` and committed with the data; CI holds them to the data.
@@ -187,6 +191,13 @@ pub fn declare_for_init(dir: &Path) -> Result<Option<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The canon's practice schema-from-the-types: the committed schema is what the type generates
+    /// (`UPDATE_SCHEMAS=1 cargo test` renews it).
+    #[test]
+    fn the_schema_of_tad_toml_is_fresh() {
+        schema_from_types::hold::<TadToml>(&format!("../schema/{}", TAD_TOML_SCHEMA_FILE));
+    }
 
     #[test]
     fn a_base_named_out_of_the_repository_is_refused() {
