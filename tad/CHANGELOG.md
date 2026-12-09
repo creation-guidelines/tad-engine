@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.1](https://github.com/creation-guidelines/tad-engine/compare/tad-v0.10.0...tad-v0.10.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* update-pins moves pins in worktrees of its own, never in a follower's shared clone ([#104](https://github.com/creation-guidelines/tad-engine/issues/104)) ([14d7bbf](https://github.com/creation-guidelines/tad-engine/commit/14d7bbfb3c2a9675127a01cc8c4c85bb8e85f6d5))
+
 ## [0.10.0](https://github.com/creation-guidelines/tad-engine/compare/tad-v0.9.0...tad-v0.10.0) (2026-12-08)
 
 
