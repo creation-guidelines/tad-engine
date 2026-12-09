@@ -3,7 +3,7 @@ name = "tad"
 version = "0.14.0"
 edition = "2021"
 description = "An open, transparent, easily accessible database: text files in git, tables declared as data, every row checked"
-license = "MIT"
+license = "0BSD"
 repository = "https://github.com/creation-guidelines/tad-engine"
 
 [[bin]]

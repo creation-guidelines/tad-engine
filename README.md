@@ -151,3 +151,7 @@ and on sixteen deliberately broken copies, the same canonical bytes, the same ed
 documents in both formats, byte for byte. The vendored copies had drifted (three of four were older);
 the switch ended that. The Python engine's last version is in this repository's history at
 commit 02da2bc (https://github.com/creation-guidelines/tad-engine/tree/02da2bc/engine).
+
+## Licence
+
+[0BSD](LICENSE).
