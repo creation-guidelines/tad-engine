@@ -33,10 +33,11 @@ const DUCKDB_ARCHIVES: [(&str, &str, &str); 2] = [
     ),
 ];
 
-/// Where tad keeps what it installs for itself: TAD_HOME, else the user's data folder.
-fn home() -> PathBuf {
-    if let Some(h) = std::env::var_os("TAD_HOME").filter(|h| !h.is_empty()) {
-        return h.into();
+/// Where tad keeps what it installs for itself: `tad_home` (the contract's TAD_HOME), else the user's data
+/// folder - the platform's XDG_DATA_HOME and HOME, which no contract declares as its own.
+fn home(tad_home: Option<&Path>) -> PathBuf {
+    if let Some(h) = tad_home {
+        return h.to_path_buf();
     }
     if let Some(x) = std::env::var_os("XDG_DATA_HOME").filter(|x| !x.is_empty()) {
         return PathBuf::from(x).join("tad");
@@ -44,9 +45,9 @@ fn home() -> PathBuf {
     PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/share/tad")
 }
 
-/// Where tad's own DuckDB lives once installed.
-pub fn engine_path() -> PathBuf {
-    home()
+/// Where tad's own DuckDB lives once installed, under `tad_home` (see [`home`]).
+pub fn engine_path(tad_home: Option<&Path>) -> PathBuf {
+    home(tad_home)
         .join(format!("duckdb-{DUCKDB_VERSION}"))
         .join("duckdb")
 }
@@ -103,12 +104,12 @@ impl Drop for Scratch {
 /// whole install is there already. Downloaded and unpacked in a folder of the run's own, checked against
 /// the fingerprint recorded here, and only then renamed into place: runs at once each finish whole,
 /// and a running DuckDB keeps the file it started from.
-pub fn install_engine() -> Result<PathBuf> {
+pub fn install_engine(tad_home: Option<&Path>) -> Result<PathBuf> {
     let (_, arch, fingerprint) = DUCKDB_ARCHIVES
         .iter()
         .find(|(machine, ..)| *machine == std::env::consts::ARCH)
         .with_context(|| format!("no pinned DuckDB for {}", std::env::consts::ARCH))?;
-    let path = engine_path();
+    let path = engine_path(tad_home);
     if installed(&path) {
         return Ok(path);
     }
@@ -161,12 +162,27 @@ pub fn install_engine() -> Result<PathBuf> {
 }
 
 impl DuckDb {
-    /// The engine to use: the one named in TAD_DUCKDB, else tad's own, else `duckdb` on the PATH.
+    /// The engine to use, for a library caller with no contract of its own (ocoeco): TAD_DUCKDB and
+    /// TAD_HOME read from the environment, then as [`DuckDb::find_with`]. tad's command line declares
+    /// both in its contract and calls `find_with` with what the contract resolved.
     pub fn find() -> Result<DuckDb> {
-        if let Some(p) = std::env::var_os("TAD_DUCKDB").filter(|p| !p.is_empty()) {
-            return Ok(DuckDb { binary: p.into() });
+        let var = |name| {
+            std::env::var_os(name)
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+        };
+        DuckDb::find_with(var("TAD_DUCKDB").as_deref(), var("TAD_HOME").as_deref())
+    }
+
+    /// The engine to use: `duckdb` (TAD_DUCKDB), else tad's own under `tad_home`, else `duckdb` on the
+    /// PATH - the platform's lookup.
+    pub fn find_with(duckdb: Option<&Path>, tad_home: Option<&Path>) -> Result<DuckDb> {
+        if let Some(p) = duckdb {
+            return Ok(DuckDb {
+                binary: p.to_path_buf(),
+            });
         }
-        let own = engine_path();
+        let own = engine_path(tad_home);
         if own.is_file() {
             return Ok(DuckDb { binary: own });
         }
@@ -604,7 +620,13 @@ fields = [{ name = "id", type = "string", required = true }, { name = "text", ty
             .iter()
             .all(|(_, _, f)| f.len() == 64 && f.chars().all(|c| c.is_ascii_hexdigit())));
         assert_eq!(hex(&[0, 255, 16]), "00ff10");
-        assert!(engine_path().ends_with(format!("duckdb-{DUCKDB_VERSION}/duckdb")));
+        assert!(engine_path(None).ends_with(format!("duckdb-{DUCKDB_VERSION}/duckdb")));
+        assert_eq!(
+            engine_path(Some(Path::new("/h"))),
+            Path::new("/h")
+                .join(format!("duckdb-{DUCKDB_VERSION}"))
+                .join("duckdb")
+        );
     }
 
     /// A whole install is a binary whose SHA-256 is the one written beside it; one cut short, or with no

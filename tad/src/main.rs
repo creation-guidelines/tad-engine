@@ -224,6 +224,9 @@ fn run() -> Result<()> {
     };
     let data = get(&Contract::DATA).map_or_else(|| base.join("data"), PathBuf::from);
     let format = get(&Contract::FORMAT);
+    let tad_home = get(&Contract::TAD_HOME).map(PathBuf::from);
+    let duckdb = get(&Contract::TAD_DUCKDB).map(PathBuf::from);
+    let find_engine = || tad::sql::DuckDb::find_with(duckdb.as_deref(), tad_home.as_deref());
     let many = |key: &str| -> Vec<String> {
         repeated
             .iter()
@@ -283,7 +286,7 @@ fn run() -> Result<()> {
         }
         Command::Render => {
             let names = format
-                .or_else(|| std::env::var("DOCS_FORMAT").ok())
+                .or_else(|| get(&Contract::DOCS_FORMAT))
                 .unwrap_or_else(|| "md".into());
             let mut list: Vec<String> = Vec::new();
             for n in names.split(',').map(str::trim).filter(|n| !n.is_empty()) {
@@ -311,7 +314,7 @@ fn run() -> Result<()> {
             );
         }
         Command::Engine => {
-            let path = tad::sql::install_engine()?;
+            let path = tad::sql::install_engine(tad_home.as_deref())?;
             println!(
                 "DuckDB {} installed for tad at {}",
                 tad::sql::DUCKDB_VERSION,
@@ -329,7 +332,7 @@ fn run() -> Result<()> {
                 }
                 _ => bail!("give a SQL statement, or --file FILE"),
             };
-            let engine = tad::sql::DuckDb::find()?;
+            let engine = find_engine()?;
             let outcome = tad::sql::sql(
                 &data,
                 &declaration(&tables)?,
@@ -346,7 +349,7 @@ fn run() -> Result<()> {
                 "name the record: tad record NAME (tad statements lists them)"
             })?;
             let body = s.bind(&params)?;
-            let engine = tad::sql::DuckDb::find()?;
+            let engine = find_engine()?;
             let d = declaration(&tables)?;
             let format = rows_format(format.as_deref(), at_a_terminal());
             let outcome = if command == Command::Query {
