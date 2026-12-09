@@ -390,6 +390,42 @@ name = "by"
 type = "string"
 required = true
 
+# The author's turns as said, as grenudi/ideal-knowledge-base declares them: the words verbatim with the moment
+# they were said, tied with about to the decision, research or item they led to. at carries its offset (date -Is);
+# after is the turn before it in the same talk. Recorded with `ikb turn` (oco/records/turn.sql).
+[tables.turns]
+key = ["id"]
+
+[[tables.turns.fields]]
+name = "id"
+type = "string"
+required = true
+pattern = "^[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z0-9]+(-[a-z0-9]+)*$"
+
+[[tables.turns.fields]]
+name = "at"
+type = "string"
+required = true
+pattern = "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+(Z|[+-][0-9]{2}:[0-9]{2})$"
+
+[[tables.turns.fields]]
+name = "by"
+type = "string"
+required = true
+
+[[tables.turns.fields]]
+name = "text"
+type = "string"
+required = true
+
+[[tables.turns.fields]]
+name = "about"
+type = "string"
+
+[[tables.turns.fields]]
+name = "after"
+type = "string"
+
 [tables.vocabulary]
 key = ["id"]
 
@@ -458,3 +494,11 @@ type = "string"
 [[tables.workings.fields]]
 name = "uses"
 type = "string"
+
+[[rules.references]]
+field = "turns.after"
+to = ["turns"]
+
+[[rules.references]]
+field = "turns.about"
+to = ["concepts", "backlog", "decisions", "research"]
