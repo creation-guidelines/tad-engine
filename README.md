@@ -130,7 +130,9 @@ Releases are built by the [package conveyor](https://github.com/linux-package-di
 for x86_64 and aarch64: tarballs, `.deb` and `.rpm`, with checksums and signed provenance.
 
 A pinned version is kept current by `bin/update-pins.sh`, run weekly on the lab machine: for each repository listed in
-`consumers` it moves the pin, re-renders, and lands the change only if that repository's CI passes.
+`consumers` it moves the pin, re-renders, and lands the change only if that repository's CI passes. It does so in a
+worktree of its own (`build/tad-VERSION` under `${AGENT_WORKTREES:-~/.local/share/agent-worktrees}/REPO/`), removed
+when it is done: a repository's shared clone under `~/Projects` is only fetched, never switched.
 
 In use by: [linux-phone-oco/docs](https://github.com/linux-phone-oco/docs),
 [software-engineering-canon](https://github.com/creation-guidelines/software-engineering-canon),
