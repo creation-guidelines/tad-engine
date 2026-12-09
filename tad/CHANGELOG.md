@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.12.0](https://github.com/creation-guidelines/tad-engine/compare/tad-v0.11.0...tad-v0.12.0) (2026-12-09)
+
+
+### Features
+
+* tad init in a folder puts the pin and the workflow at the repository's root ([#113](https://github.com/creation-guidelines/tad-engine/issues/113)) ([52bb13d](https://github.com/creation-guidelines/tad-engine/commit/52bb13d4b867d390a2f9b6f97618aefa63b53846))
+
+
+### Bug Fixes
+
+* tad engine installs whole when runs install at once, and leaves a whole install ([#110](https://github.com/creation-guidelines/tad-engine/issues/110)) ([e723e07](https://github.com/creation-guidelines/tad-engine/commit/e723e07a35a7904eba1f064c2546907a65993042))
+
 ## [0.11.0](https://github.com/creation-guidelines/tad-engine/compare/tad-v0.10.1...tad-v0.11.0) (2026-12-09)
 
 
