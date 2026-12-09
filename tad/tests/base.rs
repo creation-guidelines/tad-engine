@@ -145,3 +145,97 @@ fn init_names_a_folder_base_in_tad_toml_and_writes_nothing_for_a_root_base() {
 
     std::fs::remove_dir_all(&r).unwrap();
 }
+
+/// A base in a folder gets its pin and its workflow at the repository's root, where GitHub reads a
+/// workflow (backlog init-in-a-folder); the workflow's steps then run at the root, tad finding the base.
+/// Asked from a folder inside the repository, the root is still the repository's.
+#[test]
+fn init_in_a_folder_puts_the_pin_and_the_workflow_at_the_root() {
+    let r = std::env::temp_dir().join(format!("tad-base-init-root-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&r);
+    std::fs::create_dir_all(r.join(".git")).unwrap();
+    std::fs::create_dir_all(r.join("src")).unwrap();
+
+    let init = tad(&r.join("src"), &["init", "../knowledge-base"]);
+    assert!(init.status.success(), "{}", said(&init));
+    assert!(r.join("knowledge-base/tables.toml").is_file());
+    assert!(r.join("bin/install-tad.sh").is_file(), "{}", said(&init));
+    assert!(r.join(".github/workflows/tad.yml").is_file());
+    assert!(!r.join("knowledge-base/bin").exists());
+    assert!(!r.join("knowledge-base/.github").exists());
+    assert!(
+        said(&init).contains("at the repository's root"),
+        "{}",
+        said(&init)
+    );
+
+    // the workflow's steps, as it runs them: at the root, with no cd
+    for step in [&["check"][..], &["canon"], &["render"]] {
+        let o = tad(&r, step);
+        assert!(o.status.success(), "{step:?}: {}", said(&o));
+    }
+
+    // init again: the files at the root count as there, and nothing is written
+    let again = tad(&r, &["init", "knowledge-base"]);
+    assert!(!again.status.success(), "{}", said(&again));
+    std::fs::remove_dir_all(&r).unwrap();
+}
+
+/// A DIR that leads out of the repository - by `..` or by a link - is not a folder of it: nothing is
+/// written into the repository the command was run in (found in review: the root files went there).
+#[test]
+fn init_of_a_folder_outside_the_repository_writes_nothing_into_it() {
+    let top = std::env::temp_dir().join(format!("tad-base-init-out-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&top);
+    let repo = top.join("repo");
+    std::fs::create_dir_all(repo.join(".git")).unwrap();
+    std::fs::create_dir_all(top.join("linked")).unwrap();
+    std::os::unix::fs::symlink(top.join("linked"), repo.join("kb")).unwrap();
+
+    for dir in ["../outside", "kb"] {
+        let init = tad(&repo, &["init", dir]);
+        assert!(init.status.success(), "{dir}: {}", said(&init));
+        assert!(!repo.join("bin").exists(), "{dir}: {}", said(&init));
+        assert!(!repo.join(".github").exists(), "{dir}: {}", said(&init));
+        assert!(!repo.join("tad.toml").exists(), "{dir}: {}", said(&init));
+    }
+    assert!(top.join("outside/.github/workflows/tad.yml").is_file());
+    assert!(top.join("linked/bin/install-tad.sh").is_file());
+    std::fs::remove_dir_all(&top).unwrap();
+}
+
+/// Below a root that is a base itself (a tables.toml there), tad finds the root's base from the root:
+/// a workflow there would check that one, so the new base keeps its files in its folder.
+#[test]
+fn init_below_a_root_base_keeps_its_files_in_its_folder() {
+    let r = std::env::temp_dir().join(format!("tad-base-init-under-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&r);
+    std::fs::create_dir_all(r.join(".git")).unwrap();
+    std::fs::write(r.join("tables.toml"), "").unwrap();
+    let init = tad(&r, &["init", "kb"]);
+    assert!(init.status.success(), "{}", said(&init));
+    assert!(
+        r.join("kb/.github/workflows/tad.yml").is_file(),
+        "{}",
+        said(&init)
+    );
+    assert!(!r.join("bin").exists());
+    std::fs::remove_dir_all(&r).unwrap();
+}
+
+/// Beside a tad.toml that names another base, the workflow at the root would check that one: the new
+/// base keeps its pin and workflow in its own folder, as before.
+#[test]
+fn init_beside_another_named_base_keeps_its_files_in_its_folder() {
+    let r = repository("init-second", "knowledge-base");
+    let init = tad(&r, &["init", "second"]);
+    assert!(init.status.success(), "{}", said(&init));
+    assert!(
+        r.join("second/bin/install-tad.sh").is_file(),
+        "{}",
+        said(&init)
+    );
+    assert!(r.join("second/.github/workflows/tad.yml").is_file());
+    assert!(!r.join("bin").exists() && !r.join(".github/workflows").exists());
+    std::fs::remove_dir_all(&r).unwrap();
+}
