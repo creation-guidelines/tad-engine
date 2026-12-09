@@ -393,6 +393,9 @@ required = true
 # The author's turns as said, as grenudi/ideal-knowledge-base declares them: the words verbatim with the moment
 # they were said, tied with about to the decision, research or item they led to. at carries its offset (date -Is);
 # after is the turn before it in the same talk. Recorded with `ikb turn` (oco/records/turn.sql).
+# Here, a question put to the author is a turn by agent and his answer a turn by author after it. When only the
+# question's moment was recorded, the answer carries that at and the question's id with -answer, given with
+# --id (else ikb turn would make the question's id and replace it); after, not at, orders the pair.
 [tables.turns]
 key = ["id"]
 
