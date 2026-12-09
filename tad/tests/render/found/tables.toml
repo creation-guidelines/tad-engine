@@ -1,0 +1,31 @@
+[tables.about]
+fields = [{ name = "title", type = "string" }, { name = "summary", type = "string" }]
+
+[tables.features]
+key = ["id"]
+fields = [{ name = "id", type = "string", required = true }, { name = "name", type = "string" }, { name = "category", type = "string" }]
+
+[tables.platforms]
+key = ["id"]
+fields = [{ name = "id", type = "string", required = true }, { name = "name", type = "string" }]
+
+[tables.support]
+key = ["feature_id", "platform_id"]
+fields = [{ name = "feature_id", type = "string", required = true }, { name = "platform_id", type = "string", required = true }, { name = "status", type = "string" }, { name = "note", type = "string" }]
+
+[tables.items]
+key = ["id"]
+fields = [{ name = "id", type = "string", required = true }, { name = "title", type = "string" }, { name = "status", type = "string" }, { name = "body", type = "string" }, { name = "tags", type = "list" }]
+
+[tables.sources]
+key = ["id"]
+fields = [{ name = "id", type = "string", required = true }, { name = "title", type = "string" }, { name = "url", type = "string" }]
+
+[tables.item_sources]
+fields = [{ name = "item_id", type = "string" }, { name = "source_id", type = "string" }]
+
+[tables.links]
+fields = [{ name = "from_id", type = "string" }, { name = "to_id", type = "string" }, { name = "relation", type = "string" }, { name = "note", type = "string" }]
+
+[tables.log]
+fields = [{ name = "entry_date", type = "date" }, { name = "title", type = "string" }, { name = "body", type = "string" }]
