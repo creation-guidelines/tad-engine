@@ -146,6 +146,36 @@ contract! {
         ..Input::EMPTY
     };
 
+    /// The pages' formats when --format is not given (render only: sql, q and r leave it alone).
+    DOCS_FORMAT: String, Command = Input {
+        key:         "docs_format",
+        ty:          Type::String,
+        subcommands: &[Command::Render],
+        env:         Some(Env::new("DOCS_FORMAT")),
+        summary:     "The pages' formats when --format is not given: md, rst or md,rst (default md)",
+        ..Input::EMPTY
+    };
+
+    /// Where tad keeps what it installs for itself.
+    TAD_HOME: String, Command = Input {
+        key:         "tad_home",
+        ty:          Type::Path,
+        subcommands: &[Command::Engine, Command::Sql, Command::Query, Command::Record],
+        env:         Some(Env::new("TAD_HOME")),
+        summary:     "Where tad keeps what it installs for itself, its DuckDB (default: $XDG_DATA_HOME/tad, else ~/.local/share/tad)",
+        ..Input::EMPTY
+    };
+
+    /// The DuckDB to use.
+    TAD_DUCKDB: String, Command = Input {
+        key:         "tad_duckdb",
+        ty:          Type::Path,
+        subcommands: &[Command::Sql, Command::Query, Command::Record],
+        env:         Some(Env::new("TAD_DUCKDB")),
+        summary:     "The DuckDB binary tad runs (default: tad's own, installed by tad engine, else duckdb on the PATH)",
+        ..Input::EMPTY
+    };
+
     /// The SQL statement.
     STATEMENT: String, Command = Input {
         key:         "statement",
