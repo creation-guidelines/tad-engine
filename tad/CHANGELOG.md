@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.0](https://github.com/creation-guidelines/tad-engine/compare/tad-v0.12.0...tad-v0.13.0) (2026-12-09)
+
+
+### Features
+
+* tad's changed: line goes to stderr, the rows stay alone on stdout ([#114](https://github.com/creation-guidelines/tad-engine/issues/114)) ([bb3f62a](https://github.com/creation-guidelines/tad-engine/commit/bb3f62ae2488b9a66e888f1bf56240d78b7262e8))
+
 ## [0.12.0](https://github.com/creation-guidelines/tad-engine/compare/tad-v0.11.0...tad-v0.12.0) (2026-12-09)
 
 
