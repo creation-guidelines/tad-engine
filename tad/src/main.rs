@@ -41,6 +41,19 @@ fn flag_value(args: &[String], flag: &str) -> Option<String> {
     })
 }
 
+/// How rows are written when no --format is given: drawn as a box for a person at a terminal, as csv
+/// for a program or an agent reading the output - a fifth of the bytes (backlog compact-query-output:
+/// tad q about --subject audio-mic, 91 KB as box, 15.9 KB as csv).
+fn rows_format(given: Option<&str>, at_a_terminal: bool) -> &str {
+    given.unwrap_or(if at_a_terminal { "box" } else { "csv" })
+}
+
+/// Whether a person reads tad's output: stdout is a terminal.
+fn at_a_terminal() -> bool {
+    use std::io::IsTerminal;
+    std::io::stdout().is_terminal()
+}
+
 /// Splits a named statement's own parameters from tad's: each `--P V` (or `--P=V`) whose P the
 /// statement declares is the statement's; everything else is read by tad's contract.
 /// A flag's name and the value given it.
@@ -313,7 +326,7 @@ fn run() -> Result<()> {
                 &declaration(&tables)?,
                 &statement,
                 &engine,
-                format.as_deref().unwrap_or("box"),
+                rows_format(format.as_deref(), at_a_terminal()),
             )?;
             print!("{}", outcome.printed);
             if !outcome.changed.is_empty() {
@@ -329,7 +342,7 @@ fn run() -> Result<()> {
             let body = s.bind(&params)?;
             let engine = tad::sql::DuckDb::find()?;
             let d = declaration(&tables)?;
-            let format = format.as_deref().unwrap_or("box");
+            let format = rows_format(format.as_deref(), at_a_terminal());
             let outcome = if command == Command::Query {
                 tad::sql::query(&data, &d, &body, &engine, format)
             } else {
@@ -415,4 +428,17 @@ fn commands() -> Vec<generate::Command<'static>> {
             summary: c.summary(),
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rows_format;
+
+    #[test]
+    fn rows_are_a_box_at_a_terminal_csv_elsewhere_and_a_given_format_wins() {
+        assert_eq!(rows_format(None, true), "box");
+        assert_eq!(rows_format(None, false), "csv");
+        assert_eq!(rows_format(Some("json"), true), "json");
+        assert_eq!(rows_format(Some("json"), false), "json");
+    }
 }

@@ -122,7 +122,7 @@ contract! {
         ty:          Type::String,
         subcommands: &[Command::Sql, Command::Query, Command::Record, Command::Render],
         arg:         Some(Arg { value_name: "FORMAT", ..Arg::long("format") }),
-        summary:     "How it is written: rows as box, csv, json, markdown, table or line (default box); pages as md, rst or md,rst (default DOCS_FORMAT, else md)",
+        summary:     "How it is written: rows as box, csv, json, markdown, table or line (default box at a terminal, else csv); pages as md, rst or md,rst (default DOCS_FORMAT, else md)",
         ..Input::EMPTY
     };
 
