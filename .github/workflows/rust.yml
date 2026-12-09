@@ -1,4 +1,5 @@
-# tad, the Rust tool: built and tested on every change.
+# tad, the Rust tool: built and tested on every change. The checks are declared once, in the Makefile's land-check
+# (what land's local route runs on the merged tree); this shallow workflow runs the same on GitHub.
 name: rust
 on:
   push:
@@ -10,12 +11,6 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: tad
     steps:
       - uses: actions/checkout@v4
-      - run: cargo fmt --check
-      - run: cargo clippy --all-targets --locked -- -D warnings
-      - run: cargo run --locked -- engine   # the pinned DuckDB, which the tests that ask tad q need
-      - run: cargo test --locked
+      - run: make land-check
