@@ -55,18 +55,67 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Installs DuckDB's pinned standalone binary for this machine into tad's own folder: downloaded,
-/// checked against the fingerprint recorded here, and only then unpacked.
-pub fn install_engine() -> Result<PathBuf> {
+fn sha256_of(path: &Path) -> Result<String> {
     use sha2::{Digest, Sha256};
+    Ok(hex(Sha256::digest(
+        std::fs::read(path).with_context(|| format!("reading {}", path.display()))?,
+    )
+    .as_slice()))
+}
+
+/// The file beside the installed binary that holds the binary's own SHA-256, written when it was
+/// installed: what tells a whole install from a partial one.
+fn binary_fingerprint_path(binary: &Path) -> PathBuf {
+    binary.with_extension("sha256")
+}
+
+/// Whether `binary` is a whole install: it is there, and its SHA-256 is the one written beside it
+/// when it was installed.
+fn installed(binary: &Path) -> bool {
+    let Ok(written) = std::fs::read_to_string(binary_fingerprint_path(binary)) else {
+        return false;
+    };
+    sha256_of(binary).is_ok_and(|got| got == written.trim())
+}
+
+/// A folder of one run's own beside tad's DuckDB, removed when the run is done with it - so that
+/// runs installing at once never write the same file (backlog engine-install-race).
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new(beside: &Path) -> Result<Scratch> {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let dir = beside.join(format!(".install-{}-{nanos}", std::process::id()));
+        std::fs::create_dir(&dir).with_context(|| format!("making {}", dir.display()))?;
+        Ok(Scratch(dir))
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Installs DuckDB's pinned standalone binary for this machine into tad's own folder - nothing when a
+/// whole install is there already. Downloaded and unpacked in a folder of the run's own, checked against
+/// the fingerprint recorded here, and only then renamed into place: runs at once each finish whole,
+/// and a running DuckDB keeps the file it started from.
+pub fn install_engine() -> Result<PathBuf> {
     let (_, arch, fingerprint) = DUCKDB_ARCHIVES
         .iter()
         .find(|(machine, ..)| *machine == std::env::consts::ARCH)
         .with_context(|| format!("no pinned DuckDB for {}", std::env::consts::ARCH))?;
     let path = engine_path();
+    if installed(&path) {
+        return Ok(path);
+    }
     let dir = path.parent().context("tad's folder")?.to_path_buf();
     std::fs::create_dir_all(&dir)?;
-    let archive = dir.join("duckdb.zip");
+    let scratch = Scratch::new(&dir)?;
+    let archive = scratch.0.join("duckdb.zip");
     let url = format!("https://github.com/duckdb/duckdb/releases/download/v{DUCKDB_VERSION}/duckdb_cli-linux-{arch}.zip");
     let run = |program: &str, args: &[&str]| -> Result<()> {
         let ok = std::process::Command::new(program)
@@ -80,9 +129,7 @@ pub fn install_engine() -> Result<PathBuf> {
         Ok(())
     };
     run("curl", &["-fsSL", "-o", &archive.to_string_lossy(), &url])?;
-    let got = hex(Sha256::digest(std::fs::read(&archive)?).as_slice());
-    if got != *fingerprint {
-        let _ = std::fs::remove_file(&archive);
+    if sha256_of(&archive)? != *fingerprint {
         bail!("DuckDB's download does not match its pinned fingerprint - nothing installed");
     }
     run(
@@ -92,18 +139,24 @@ pub fn install_engine() -> Result<PathBuf> {
             "-o",
             &archive.to_string_lossy(),
             "-d",
-            &dir.to_string_lossy(),
+            &scratch.0.to_string_lossy(),
         ],
     )?;
-    let _ = std::fs::remove_file(&archive);
-    if !path.is_file() {
+    let unpacked = scratch.0.join("duckdb");
+    if !unpacked.is_file() {
         bail!("the archive held no duckdb");
     }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))?;
+        std::fs::set_permissions(&unpacked, std::fs::Permissions::from_mode(0o755))?;
     }
+    let written = scratch.0.join("duckdb.sha256");
+    std::fs::write(&written, sha256_of(&unpacked)?)?;
+    // the binary first, its fingerprint after: a run that reads between the two sees no whole install
+    // and installs again, never trusts a half one
+    std::fs::rename(&unpacked, &path).with_context(|| format!("placing {}", path.display()))?;
+    std::fs::rename(&written, binary_fingerprint_path(&path))?;
     Ok(path)
 }
 
@@ -552,5 +605,26 @@ fields = [{ name = "id", type = "string", required = true }, { name = "text", ty
             .all(|(_, _, f)| f.len() == 64 && f.chars().all(|c| c.is_ascii_hexdigit())));
         assert_eq!(hex(&[0, 255, 16]), "00ff10");
         assert!(engine_path().ends_with(format!("duckdb-{DUCKDB_VERSION}/duckdb")));
+    }
+
+    /// A whole install is a binary whose SHA-256 is the one written beside it; one cut short, or with no
+    /// fingerprint written, is not, and is installed again (backlog engine-install-race).
+    #[test]
+    fn only_a_binary_with_its_fingerprint_beside_it_is_installed() {
+        let d = std::env::temp_dir().join(format!("tad-installed-{}", rand()));
+        std::fs::create_dir_all(&d).unwrap();
+        let binary = d.join("duckdb");
+        assert!(!installed(&binary));
+        std::fs::write(&binary, b"a whole binary").unwrap();
+        assert!(!installed(&binary));
+        std::fs::write(
+            binary_fingerprint_path(&binary),
+            sha256_of(&binary).unwrap(),
+        )
+        .unwrap();
+        assert!(installed(&binary));
+        std::fs::write(&binary, b"a whole bin").unwrap();
+        assert!(!installed(&binary));
+        std::fs::remove_dir_all(&d).unwrap();
     }
 }
