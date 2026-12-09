@@ -1,0 +1,2 @@
+# rst titles underlined with = are captured pages, not conflict markers
+tad/tests/render/**/pages/*.rst conflict-marker-size=32
