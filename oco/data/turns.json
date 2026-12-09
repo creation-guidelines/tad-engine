@@ -1,0 +1,4 @@
+{"id":"2026-12-07-224714","at":"2026-12-07T22:47:14Z","by":"agent","text":"Should tad stop committing table pages and render them on demand?","about":"2026-12-08-pages-on-demand-by-key","after":null}
+{"id":"2026-12-07-224714-answer","at":"2026-12-07T22:47:14Z","by":"author","text":"Render on demand","about":"2026-12-08-pages-on-demand-by-key","after":"2026-12-07-224714"}
+{"id":"2026-12-07-232339","at":"2026-12-07T23:23:39Z","by":"agent","text":"Start a tad-engine builder for the render key?","about":"pages-on-demand-by-key","after":"2026-12-07-224714-answer"}
+{"id":"2026-12-07-232339-answer","at":"2026-12-07T23:23:39Z","by":"author","text":"Start it","about":"pages-on-demand-by-key","after":"2026-12-07-232339"}
