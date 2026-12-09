@@ -12,7 +12,7 @@ Status
     open
 
 Body
-    Uses ``code``, **bold**, a `link <https://example.org>`__ and an under_score.
+    Uses ``code``, **bold**, a `link <https://example.org>`__ and an under_score, a back\\slash and a pipe \| here.
 
 Tags
     a, b

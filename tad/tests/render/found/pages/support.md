@@ -8,7 +8,7 @@ Rows are features, columns platforms. ✅ works · 🟡 partial · ❌ broken ·
 
 | Features | [Phone](platforms.md#phone) | [Tablet](platforms.md#tablet) |
 |---|---|---|
-| [Boot](features.md#boot) | [✅](support.md#boot--phone) | [🟡](support.md#boot--tablet) |
+| [Boot \| early](features.md#boot) | [✅](support.md#boot--phone) | [🟡](support.md#boot--tablet) |
 
 ### Radio
 
@@ -20,11 +20,11 @@ Rows are features, columns platforms. ✅ works · 🟡 partial · ❌ broken ·
 ### Details
 
 <a id="boot--phone"></a>
-Boot × Phone
+Boot | early × Phone
 : works
 
 <a id="boot--tablet"></a>
-Boot × Tablet
+Boot | early × Tablet
 : partial — note: slow
 
 <a id="wifi--phone"></a>

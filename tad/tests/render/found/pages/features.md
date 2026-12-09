@@ -3,7 +3,7 @@
 # Features
 
 <a id="boot"></a>
-### Boot
+### Boot | early
 
 Category
 : core

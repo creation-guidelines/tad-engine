@@ -14,7 +14,7 @@ Core
    * - Features
      - `Phone <platforms.rst#phone>`__
      - `Tablet <platforms.rst#tablet>`__
-   * - `Boot <features.rst#boot>`__
+   * - `Boot \| early <features.rst#boot>`__
      - `✅ <support.rst#boot-phone>`__
      - `🟡 <support.rst#boot-tablet>`__
 
@@ -39,12 +39,12 @@ Details
 
 .. _boot-phone:
 
-Boot × Phone
+Boot | early × Phone
     works
 
 .. _boot-tablet:
 
-Boot × Tablet
+Boot | early × Tablet
     partial — note: slow
 
 .. _wifi-phone:

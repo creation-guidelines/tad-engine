@@ -5,8 +5,8 @@ Features
 
 .. _boot:
 
-Boot
-----
+Boot \| early
+-------------
 
 Category
     core

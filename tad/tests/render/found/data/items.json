@@ -1,2 +1,2 @@
-{"id":"first_item","title":"First item","status":"open","body":"Uses `code`, **bold**, a [link](https://example.org) and an under_score.","tags":["a","b"]}
+{"id":"first_item","title":"First item","status":"open","body":"Uses `code`, **bold**, a [link](https://example.org) and an under_score, a back\\slash and a pipe | here.","tags":["a","b"]}
 {"id":"second","title":"Second: 日本","status":"done","body":"- starts like a list *em*x","tags":[]}
