@@ -54,7 +54,10 @@ base = "knowledge-base"   # the folder the base lives in (default: the root)
 ```
 
 The folder's name is free; one outside the repository is refused. `tad init DIR` in a folder of a
-repository writes this `tad.toml` where there is none yet, and nothing for a base at the root. With
+repository writes this `tad.toml` where there is none yet, and nothing for a base at the root; it puts
+`bin/install-tad.sh` and `.github/workflows/tad.yml` at the repository's root, where GitHub reads a
+workflow and the workflow's steps run without a cd - in the folder only beside a `tad.toml` that names
+another base (decision `2026-12-09-init-puts-ci-at-the-root`). With
 `--tables` given, tad looks for nothing (decision `2026-12-02-a-base-may-live-in-a-folder`).
 
 ## Named statements

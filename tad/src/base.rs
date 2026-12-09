@@ -58,15 +58,21 @@ fn read(root: &Path) -> Result<Option<TadToml>> {
 /// there is no repository or no `tad.toml`). `dir` need not exist yet: the repository is looked for from
 /// the nearest folder of it that does, its real path, so that a `..` or a link leads where it truly goes.
 pub fn pages(dir: &Path) -> Result<Pages> {
-    let dir = std::path::absolute(dir).with_context(|| format!("reading {}", dir.display()))?;
-    let real = dir
-        .ancestors()
-        .find_map(|d| d.canonicalize().ok())
-        .with_context(|| format!("reading {}", dir.display()))?;
-    let Some(root) = repository_root(&real) else {
+    let Some(root) = repository_root(&real_path(dir)?) else {
         return Ok(Pages::Kept);
     };
     Ok(read(&root)?.map(|t| t.pages).unwrap_or_default())
+}
+
+/// Where `dir` truly is, though it need not exist yet: the real path of the nearest folder of it that
+/// does (a `..` or a link followed where it leads), and the rest of `dir` below it as given.
+pub fn real_path(dir: &Path) -> Result<PathBuf> {
+    let dir = std::path::absolute(dir).with_context(|| format!("reading {}", dir.display()))?;
+    let (there, real) = dir
+        .ancestors()
+        .find_map(|d| d.canonicalize().ok().map(|r| (d, r)))
+        .with_context(|| format!("reading {}", dir.display()))?;
+    Ok(real.join(dir.strip_prefix(there).unwrap_or(Path::new(""))))
 }
 
 /// The repository `dir` is in: the nearest folder up from it holding `.git` (a folder, or a worktree's

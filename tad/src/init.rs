@@ -3,7 +3,7 @@
 //! (bin/install-tad.sh, its checksum checked) and the check CI runs. It took the place of
 //! text-as-data-template's scaffold (decision 2026-11-17-tad-init).
 use anyhow::{bail, Context, Result};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The schema of tables.toml at tad's release `version`: raw GitHub at its tag, the URL a declaration's
 /// first line names (the canon's practice schema-from-the-types).
@@ -15,9 +15,17 @@ pub fn declaration_schema_url(version: &str) -> String {
     )
 }
 
+/// Where a file of a bare database goes: in the base's own folder, or at the repository's root - where
+/// GitHub reads a workflow and the pin is looked for (backlog init-in-a-folder).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Place {
+    Base,
+    Root,
+}
+
 /// What a bare database is made of: where each file goes and what it holds; its tables.toml names, on its
 /// first line, the schema of the release that started it.
-pub fn files(version: &str) -> Vec<(&'static str, String, bool)> {
+pub fn files(version: &str) -> Vec<(Place, &'static str, String, bool)> {
     let tables = schema_from_types::named(
         schema_from_types::Format::Toml,
         include_str!("init/tables.toml"),
@@ -25,14 +33,16 @@ pub fn files(version: &str) -> Vec<(&'static str, String, bool)> {
     )
     .expect("a TOML file takes a schema line");
     vec![
-        ("tables.toml", tables, false),
-        ("data/.gitkeep", String::new(), false),
+        (Place::Base, "tables.toml", tables, false),
+        (Place::Base, "data/.gitkeep", String::new(), false),
         (
+            Place::Root,
             "bin/install-tad.sh",
             include_str!("init/install-tad.sh").replace("@VERSION@", version),
             true,
         ),
         (
+            Place::Root,
             ".github/workflows/tad.yml",
             include_str!("init/tad.yml").to_string(),
             false,
@@ -40,19 +50,46 @@ pub fn files(version: &str) -> Vec<(&'static str, String, bool)> {
     ]
 }
 
+/// The folder the root's files go in for a base started in `dir`: the repository's root when `dir` is a
+/// folder of it that the root's tad.toml names, or will name (there is none yet) - tad then finds the base
+/// from the root, and the workflow's steps run there; `dir` itself otherwise (a base at the root, outside
+/// a repository, beside a tad.toml naming another base, or below a root that is a base itself). `dir` is
+/// read where it truly leads, a `..` or a link followed, as `tad.toml` names it.
+fn root_files_folder(dir: &Path) -> Result<PathBuf> {
+    let real = crate::base::real_path(dir)?;
+    let Some(root) = crate::base::repository_root(&real) else {
+        return Ok(dir.to_path_buf());
+    };
+    let rel = real.strip_prefix(&root).unwrap_or(Path::new(""));
+    if rel.as_os_str().is_empty() {
+        return Ok(dir.to_path_buf());
+    }
+    Ok(match crate::base::declared(&root)? {
+        Some(named) if named == rel => root,
+        // where the root holds a tables.toml, tad finds that base from the root, never this one
+        None if !root.join(crate::base::FILE).exists() && !root.join("tables.toml").exists() => {
+            root
+        }
+        _ => dir.to_path_buf(),
+    })
+}
+
 /// Starts a bare database in `dir`, refusing - and writing nothing - where any of its files is there
 /// already. Returns the paths written, the pages rendered from the empty declaration among them, so that
 /// the check CI runs holds from the first commit - none where the repository's tad.toml makes its pages on
-/// demand.
+/// demand. For a base in a folder of a repository, the pin and the workflow go at the repository's root.
 pub fn init(dir: &Path, version: &str) -> Result<Vec<String>> {
     // where the repository makes its pages on demand, a new base keeps none either; read first, so that
     // a tad.toml that does not read leaves nothing written
     let pages = crate::base::pages(dir)?;
+    let root = root_files_folder(dir)?;
+    let at_root = root.as_path() != dir;
+    let folder = |place: Place| if place == Place::Root { &root } else { dir };
     let files = files(version);
-    let there: Vec<&str> = files
+    let there: Vec<String> = files
         .iter()
-        .map(|(p, _, _)| *p)
-        .filter(|p| dir.join(p).exists())
+        .filter(|(place, p, _, _)| folder(*place).join(p).exists())
+        .map(|(place, p, _, _)| folder(*place).join(p).display().to_string())
         .collect();
     if !there.is_empty() {
         bail!(
@@ -62,8 +99,8 @@ pub fn init(dir: &Path, version: &str) -> Result<Vec<String>> {
         );
     }
     let mut written = Vec::new();
-    for (path, body, executable) in &files {
-        let to = dir.join(path);
+    for (place, path, body, executable) in &files {
+        let to = folder(*place).join(path);
         if let Some(parent) = to.parent() {
             std::fs::create_dir_all(parent)
                 .with_context(|| format!("making {}", parent.display()))?;
@@ -74,7 +111,11 @@ pub fn init(dir: &Path, version: &str) -> Result<Vec<String>> {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&to, std::fs::Permissions::from_mode(0o755))?;
         }
-        written.push(path.to_string());
+        written.push(if at_root && *place == Place::Root {
+            format!("{path} (at the repository's root)")
+        } else {
+            path.to_string()
+        });
     }
     if pages == crate::base::Pages::OnDemand {
         return Ok(written);
