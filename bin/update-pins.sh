@@ -24,6 +24,14 @@ for r in $repos; do
 	pin=$(git -C "$dir" show origin/main:bin/install-tad.sh | sed -n 's/^version="\${TAD_VERSION:-\([^}]*\)}"$/\1/p')
 	[ -n "$pin" ] || { echo "$r: no pin in bin/install-tad.sh" >&2; failed=1; continue; }
 	if [ "$pin" = "$latest" ]; then echo "$r: tad $pin, current"; continue; fi
+	# from tad 0.13.0 the changed: line is on stderr, which ikb reads from 0.11.1 on (backlog pins-wait-for-ikb):
+	# a base whose own ikb pin is older keeps its tad pin, and moves on the first run after its ikb pin has
+	# shellcheck disable=SC2016 # the $ is the pin line's own, matched as text
+	ikb=$(git -C "$dir" show origin/main:bin/install-ikb.sh 2>/dev/null | sed -n 's/^version="\${IKB_VERSION:-\([^}]*\)}".*$/\1/p')
+	if [ -n "$ikb" ] && [ "$(printf '%s\n' 0.13.0 "$latest" | sort -V | head -n 1)" = 0.13.0 ] && [ "$(printf '%s\n' 0.11.1 "$ikb" | sort -V | head -n 1)" != 0.11.1 ]; then
+		echo "$r: tad $pin, waits for its ikb pin ($ikb) to reach 0.11.1 before tad $latest"
+		continue
+	fi
 	wt="$worktrees/$(basename "$dir")/build/tad-$latest"
 	# the subshell stops at its first failing command and, however it ends, removes the worktree and its branch
 	set +e
