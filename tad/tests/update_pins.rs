@@ -358,3 +358,20 @@ fn an_older_ikb_does_not_hold_a_tad_below_0_13() {
     assert!(o.status.success(), "{}", said(&o));
     assert!(lab.home.join("landed").exists(), "{}", said(&o));
 }
+
+#[test]
+fn a_base_with_no_ikb_moves_to_0_13() {
+    let lab = lab("no-ikb", "0.12.0");
+    let o = update_pins(&lab, &[("TAD_LATEST", "0.13.0")]);
+    assert!(o.status.success(), "{}", said(&o));
+    assert!(lab.home.join("landed").exists(), "{}", said(&o));
+}
+
+#[test]
+fn a_base_already_at_0_13_moves_on_whatever_its_ikb() {
+    let lab = lab("ikb-old-tad-new", "0.13.0");
+    with_ikb(&lab, "0.11.0");
+    let o = update_pins(&lab, &[("TAD_LATEST", "0.13.1")]);
+    assert!(o.status.success(), "{}", said(&o));
+    assert!(lab.home.join("landed").exists(), "{}", said(&o));
+}
