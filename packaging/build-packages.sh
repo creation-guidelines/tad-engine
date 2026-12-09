@@ -23,5 +23,5 @@ name="tad-v$version-$target"; stage="$(mktemp -d)"; mkdir -p "$stage/$name"
 cp "$binary" "$stage/$name/tad"; cp -r "$share" "$stage/$name/share"; cp README.md "$stage/$name/"; [ -f LICENSE ] && cp LICENSE "$stage/$name/"
 tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$SOURCE_DATE_EPOCH" -C "$stage" -czf "dist/$name.tar.gz" "$name"
 rm -rf "$stage"
-( cd dist && sha256sum ./* > SHA256SUMS )
+( cd dist && sha256sum -- * > SHA256SUMS )   # plain NAME lines, the form sha256sum -c and checksum readers (lpoco) expect
 ls -la dist/
