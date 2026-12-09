@@ -109,6 +109,28 @@ fn rows_read_through_a_pipe_are_csv_unless_a_format_is_given() {
     std::fs::remove_dir_all(&r).unwrap();
 }
 
+/// A statement that changes a table and returns rows: stdout holds the rows alone, the `changed:` line
+/// goes to stderr (backlog changed-line-apart-from-rows; the review that found a csv parser reading it
+/// as a row: `tad sql "UPDATE ...; SELECT * FROM items" | cat`).
+#[test]
+fn the_changed_line_goes_to_stderr_and_the_rows_stay_alone() {
+    let r = repository("changed", "knowledge-base");
+    let s = tad(
+        &r,
+        &[
+            "sql",
+            "UPDATE items SET status = 'done' WHERE id = 'a'; SELECT id, status FROM items",
+        ],
+    );
+    assert!(s.status.success(), "{}", said(&s));
+    assert_eq!(
+        String::from_utf8_lossy(&s.stdout).trim(),
+        "id,status\na,done"
+    );
+    assert_eq!(String::from_utf8_lossy(&s.stderr).trim(), "changed: items");
+    std::fs::remove_dir_all(&r).unwrap();
+}
+
 #[test]
 fn a_base_outside_the_repository_is_refused() {
     for base in ["../elsewhere", "/tmp"] {
