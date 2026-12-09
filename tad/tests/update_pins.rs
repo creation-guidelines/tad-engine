@@ -133,7 +133,7 @@ fn lab(name: &str, pin: &str) -> Lab {
     );
     write_program(
         &stubs.join("gh"),
-        &format!("#!/bin/sh\necho tad-v{LATEST}\n"),
+        &format!("#!/bin/sh\necho tad-v${{TAD_LATEST:-{LATEST}}}\n"),
     );
     write_program(&stubs.join("land"), LAND);
     Lab { home, stubs, clone }
@@ -305,4 +305,73 @@ fn a_relative_worktree_home_is_refused() {
     assert_eq!(o.status.code(), Some(2), "{}", said(&o));
     assert!(!lab.home.join("landed").exists());
     nothing_left(&lab);
+}
+
+/// The ikb pin line of linux-phone-oco/docs' bin/install-ikb.sh on its main (2026-12-09), at `version`.
+fn with_ikb(lab: &Lab, version: &str) {
+    let origin = lab.home.join("origin");
+    std::fs::write(
+        origin.join("bin/install-ikb.sh"),
+        format!("#!/bin/sh\nversion=\"${{IKB_VERSION:-{version}}}\" # x-release-please-version\n"),
+    )
+    .unwrap();
+    git(&origin, &["add", "-A"]);
+    git(&origin, &["commit", "-qm", "ikb"]);
+}
+
+/// From tad 0.13.0 the changed: line is on stderr, which ikb reads from 0.11.1 on (backlog pins-wait-for-ikb).
+#[test]
+fn a_base_whose_ikb_is_older_than_0_11_1_keeps_its_tad_below_0_13() {
+    let lab = lab("ikb-old", "0.12.0");
+    with_ikb(&lab, "0.11.0");
+    let before = state(&lab);
+    let o = update_pins(&lab, &[("TAD_LATEST", "0.13.0")]);
+    assert!(o.status.success(), "{}", said(&o));
+    assert!(
+        said(&o).contains("waits for its ikb pin (0.11.0) to reach 0.11.1 before tad 0.13.0"),
+        "{}",
+        said(&o)
+    );
+    assert!(!lab.home.join("landed").exists(), "it landed");
+    assert_eq!(state(&lab), before);
+    assert_eq!(worktrees(&lab), 1);
+}
+
+#[test]
+fn a_base_whose_ikb_is_at_0_11_1_moves_to_0_13() {
+    let lab = lab("ikb-new", "0.12.0");
+    with_ikb(&lab, "0.11.1");
+    let o = update_pins(&lab, &[("TAD_LATEST", "0.13.0")]);
+    assert!(o.status.success(), "{}", said(&o));
+    let landed = std::fs::read_to_string(lab.home.join("landed")).unwrap();
+    assert!(
+        landed.contains("version=\"${TAD_VERSION:-0.13.0}\""),
+        "{landed}"
+    );
+}
+
+#[test]
+fn an_older_ikb_does_not_hold_a_tad_below_0_13() {
+    let lab = lab("ikb-old-tad-old", "0.8.0");
+    with_ikb(&lab, "0.6.1");
+    let o = update_pins(&lab, &[]);
+    assert!(o.status.success(), "{}", said(&o));
+    assert!(lab.home.join("landed").exists(), "{}", said(&o));
+}
+
+#[test]
+fn a_base_with_no_ikb_moves_to_0_13() {
+    let lab = lab("no-ikb", "0.12.0");
+    let o = update_pins(&lab, &[("TAD_LATEST", "0.13.0")]);
+    assert!(o.status.success(), "{}", said(&o));
+    assert!(lab.home.join("landed").exists(), "{}", said(&o));
+}
+
+#[test]
+fn a_base_already_at_0_13_moves_on_whatever_its_ikb() {
+    let lab = lab("ikb-old-tad-new", "0.13.0");
+    with_ikb(&lab, "0.11.0");
+    let o = update_pins(&lab, &[("TAD_LATEST", "0.13.1")]);
+    assert!(o.status.success(), "{}", said(&o));
+    assert!(lab.home.join("landed").exists(), "{}", said(&o));
 }
