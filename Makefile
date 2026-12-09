@@ -6,3 +6,4 @@ land-check:
 	cd tad && cargo clippy --all-targets --locked -- -D warnings
 	cd tad && cargo run --locked -- engine   # the pinned DuckDB, which the tests that ask tad q need
 	cd tad && cargo test --locked
+	cd tad && cargo run --locked -q -- check   # tad's own records (oco/), held to oco/tables.toml
