@@ -24,7 +24,7 @@ tad render [--format md,rst]   # data/ -> docs/: one page per table, Markdown an
 tad sql "SELECT ..." [--file F]   # ask the data in SQL (DuckDB): a query changes nothing; a change is kept only if every rule holds
 tad query NAME --PARAM V ...    # (tad q) run queries/NAME.sql: a named query; it reads, and changes nothing
 tad record NAME --PARAM V ...   # (tad r) run records/NAME.sql: a named record; kept only if every rule holds
-                                # sql, q, r: rows as a box at a terminal, as csv through a pipe; --format box|csv|json|line|... to choose
+                                # sql, q, r: rows as a box at a terminal, as csv through a pipe (--format box|csv|json|line|... to choose); `changed: TABLE` on stderr
 tad statements [queries|records]   # the named statements this place keeps, with their parameters
 tad completions bash|zsh|fish|nushell; tad man   # derived from the command line's contract (argenv)
 tad engine                     # install the SQL engine tad uses: DuckDB's pinned binary, checked by fingerprint

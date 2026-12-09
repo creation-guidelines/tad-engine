@@ -48,6 +48,15 @@ fn rows_format(given: Option<&str>, at_a_terminal: bool) -> &str {
     given.unwrap_or(if at_a_terminal { "box" } else { "csv" })
 }
 
+/// What a statement gave: its rows on stdout, alone, for a parser to read; the tables it changed as one
+/// `changed: TABLE, ...` line on stderr (decision 2026-12-09-changed-line-on-stderr - ikb reads it there).
+fn print_outcome(outcome: &tad::sql::Outcome) {
+    print!("{}", outcome.printed);
+    if !outcome.changed.is_empty() {
+        eprintln!("changed: {}", outcome.changed.join(", "));
+    }
+}
+
 /// Whether a person reads tad's output: stdout is a terminal.
 fn at_a_terminal() -> bool {
     use std::io::IsTerminal;
@@ -328,10 +337,7 @@ fn run() -> Result<()> {
                 &engine,
                 rows_format(format.as_deref(), at_a_terminal()),
             )?;
-            print!("{}", outcome.printed);
-            if !outcome.changed.is_empty() {
-                println!("changed: {}", outcome.changed.join(", "));
-            }
+            print_outcome(&outcome);
         }
         Command::Query | Command::Record => {
             let (s, params) = named.context(if command == Command::Query {
@@ -349,10 +355,7 @@ fn run() -> Result<()> {
                 tad::sql::sql(&data, &d, &body, &engine, format)
             }
             .with_context(|| format!("{} {}", command.token(), s.name))?;
-            print!("{}", outcome.printed);
-            if !outcome.changed.is_empty() {
-                println!("changed: {}", outcome.changed.join(", "));
-            }
+            print_outcome(&outcome);
         }
         Command::Statements => {
             let root = statements::root_of(&tables);
