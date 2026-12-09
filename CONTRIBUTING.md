@@ -34,6 +34,5 @@ chore(deps): bump duckdb
 
 ## Workflow
 
-See [`AGENTS.md`](AGENTS.md) for the day-to-day recipes (`make sql`, schema changes, when to reach
-for Miller). In short: change data through SQL, never hand-edit `data/*.json` or `docs/*.md`, and
-finish with `make verify` before opening a PR.
+See [`AGENTS.md`](AGENTS.md) for who owns this repository and how a change lands. In short: its own
+branch, `make land-check` (what GitHub runs), the change recorded in `oco/data/`, then `land`.
