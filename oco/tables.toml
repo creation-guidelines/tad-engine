@@ -1,0 +1,460 @@
+#:schema https://raw.githubusercontent.com/creation-guidelines/tad-engine/tad-v0.10.1/schema/tables.schema.json
+# tad's own state, declared as data: what oco/data/ may hold, checked by tad itself on every change. The
+# observatory reads these tables as this place's rows (oco.toml's exports). The work ahead is `tad q next`.
+
+[tables.backlog]
+key = ["id"]
+
+[[tables.backlog.fields]]
+name = "id"
+type = "string"
+required = true
+pattern = "^[a-z0-9]+(-[a-z0-9]+)*$"
+
+[[tables.backlog.fields]]
+name = "title"
+type = "string"
+required = true
+
+[[tables.backlog.fields]]
+name = "status"
+type = "string"
+required = true
+enum = ["open", "next", "in-progress", "waiting", "parked", "done", "dropped"]
+
+[[tables.backlog.fields]]
+name = "note"
+type = "string"
+
+[[tables.backlog.fields]]
+name = "opened"
+type = "date"
+required = true
+
+# the fields ocoeco's shared language gives a backlog item (ocoeco language/work.toml), so a row ocoeco
+# writes here still checks out
+[[tables.backlog.fields]]
+name = "driver"
+type = "string"
+
+[[tables.backlog.fields]]
+name = "next"
+type = "string"
+
+[[tables.backlog.fields]]
+name = "since"
+type = "string"
+
+[[tables.backlog.fields]]
+name = "waits_on"
+type = "string"
+
+[[tables.backlog.fields]]
+name = "serves"
+type = "string"
+
+# the order the work is taken in, set by whoever the owner reports to (1 first); an open item with none is a
+# finding not yet ranked, shown first so it is not passed by
+[[tables.backlog.fields]]
+name = "rank"
+type = "integer"
+minimum = 1
+
+# items of this base the item waits on, comma-separated: clear once each is done
+[[tables.backlog.fields]]
+name = "blocked_by"
+type = "string"
+pattern = "^[a-z0-9]+(-[a-z0-9]+)*(, ?[a-z0-9]+(-[a-z0-9]+)*)*$"
+
+[tables.concepts]
+key = ["id"]
+
+[[tables.concepts.fields]]
+name = "id"
+type = "string"
+required = true
+
+[[tables.concepts.fields]]
+name = "name"
+type = "string"
+required = true
+
+[[tables.concepts.fields]]
+name = "summary"
+type = "string"
+required = true
+
+[[tables.concepts.fields]]
+name = "why"
+type = "string"
+
+[[tables.concepts.fields]]
+name = "sources"
+type = "string"
+
+[tables.decisions]
+key = ["id"]
+
+[[tables.decisions.fields]]
+name = "id"
+type = "string"
+required = true
+
+[[tables.decisions.fields]]
+name = "date"
+type = "date"
+required = true
+
+[[tables.decisions.fields]]
+name = "decision"
+type = "string"
+required = true
+
+[[tables.decisions.fields]]
+name = "why"
+type = "string"
+required = true
+
+[[tables.decisions.fields]]
+name = "rejected"
+type = "string"
+
+[[tables.decisions.fields]]
+name = "about"
+type = "string"
+
+[[tables.decisions.fields]]
+name = "research"
+type = "string"
+
+[[tables.decisions.fields]]
+name = "sources"
+type = "string"
+
+[[tables.decisions.fields]]
+name = "refines"
+type = "string"
+
+[tables.glimpses]
+key = ["id"]
+
+[[tables.glimpses.fields]]
+name = "id"
+type = "string"
+required = true
+
+[[tables.glimpses.fields]]
+name = "at"
+type = "datetime"
+required = true
+
+[[tables.glimpses.fields]]
+name = "by"
+type = "string"
+
+[[tables.glimpses.fields]]
+name = "kind"
+type = "string"
+required = true
+enum = ["feat", "fix", "docs", "refactor", "perf", "test", "build", "ci", "chore", "style", "revert"]
+
+[[tables.glimpses.fields]]
+name = "breaking"
+type = "string"
+
+[[tables.glimpses.fields]]
+name = "minutes"
+type = "number"
+
+[[tables.glimpses.fields]]
+name = "load"
+type = "number"
+
+[[tables.glimpses.fields]]
+name = "released"
+type = "string"
+
+[[tables.glimpses.fields]]
+name = "summary"
+type = "string"
+required = true
+
+[[tables.glimpses.fields]]
+name = "advances"
+type = "string"
+
+[[tables.glimpses.fields]]
+name = "touches"
+type = "string"
+
+[[tables.glimpses.fields]]
+name = "where"
+type = "string"
+
+[tables.idea]
+key = ["id"]
+
+[[tables.idea.fields]]
+name = "id"
+type = "string"
+required = true
+
+[[tables.idea.fields]]
+name = "ord"
+type = "integer"
+required = true
+
+[[tables.idea.fields]]
+name = "kind"
+type = "string"
+required = true
+
+[[tables.idea.fields]]
+name = "heading"
+type = "string"
+required = true
+
+[[tables.idea.fields]]
+name = "text"
+type = "string"
+required = true
+
+[tables.milestones]
+key = ["id"]
+
+[[tables.milestones.fields]]
+name = "id"
+type = "string"
+required = true
+
+[[tables.milestones.fields]]
+name = "subject"
+type = "string"
+required = true
+
+[[tables.milestones.fields]]
+name = "ord"
+type = "integer"
+required = true
+
+[[tables.milestones.fields]]
+name = "title"
+type = "string"
+required = true
+
+[[tables.milestones.fields]]
+name = "horizon"
+type = "string"
+required = true
+enum = ["working", "perfection", "ongoing"]
+
+[[tables.milestones.fields]]
+name = "readiness"
+type = "integer"
+required = true
+
+[[tables.milestones.fields]]
+name = "criteria"
+type = "string"
+
+[[tables.milestones.fields]]
+name = "why"
+type = "string"
+
+[tables.research]
+key = ["id"]
+
+[[tables.research.fields]]
+name = "id"
+type = "string"
+required = true
+
+[[tables.research.fields]]
+name = "question"
+type = "string"
+required = true
+
+[[tables.research.fields]]
+name = "found"
+type = "string"
+required = true
+
+[[tables.research.fields]]
+name = "sources"
+type = "string"
+
+[[tables.research.fields]]
+name = "date"
+type = "date"
+required = true
+
+[tables.session_log]
+key = ["id"]
+
+[[tables.session_log.fields]]
+name = "id"
+type = "string"
+required = true
+
+[[tables.session_log.fields]]
+name = "entry_date"
+type = "date"
+required = true
+
+[[tables.session_log.fields]]
+name = "title"
+type = "string"
+required = true
+
+[[tables.session_log.fields]]
+name = "done"
+type = "string"
+required = true
+
+[[tables.session_log.fields]]
+name = "considered"
+type = "string"
+
+[[tables.session_log.fields]]
+name = "rejected"
+type = "string"
+
+[tables.sources]
+key = ["id"]
+
+[[tables.sources.fields]]
+name = "id"
+type = "string"
+required = true
+
+[[tables.sources.fields]]
+name = "title"
+type = "string"
+required = true
+
+[[tables.sources.fields]]
+name = "by"
+type = "string"
+required = true
+
+[[tables.sources.fields]]
+name = "year"
+type = "integer"
+required = true
+
+[[tables.sources.fields]]
+name = "url"
+type = "string"
+required = true
+
+[[tables.sources.fields]]
+name = "takes"
+type = "string"
+required = true
+
+[tables.translations]
+key = ["id"]
+
+[[tables.translations.fields]]
+name = "id"
+type = "string"
+required = true
+
+[[tables.translations.fields]]
+name = "table"
+type = "string"
+required = true
+
+[[tables.translations.fields]]
+name = "row"
+type = "string"
+required = true
+
+[[tables.translations.fields]]
+name = "column"
+type = "string"
+required = true
+
+[[tables.translations.fields]]
+name = "lang"
+type = "string"
+required = true
+
+[[tables.translations.fields]]
+name = "text"
+type = "string"
+required = true
+
+[[tables.translations.fields]]
+name = "by"
+type = "string"
+required = true
+
+[tables.vocabulary]
+key = ["id"]
+
+[[tables.vocabulary.fields]]
+name = "id"
+type = "string"
+required = true
+
+[[tables.vocabulary.fields]]
+name = "term"
+type = "string"
+required = true
+
+[[tables.vocabulary.fields]]
+name = "means"
+type = "string"
+required = true
+
+[[tables.vocabulary.fields]]
+name = "not"
+type = "string"
+required = true
+
+[[tables.vocabulary.fields]]
+name = "decided"
+type = "string"
+required = true
+
+[tables.workings]
+key = ["id"]
+
+[[tables.workings.fields]]
+name = "id"
+type = "string"
+required = true
+
+[[tables.workings.fields]]
+name = "what"
+type = "string"
+required = true
+
+[[tables.workings.fields]]
+name = "kind"
+type = "string"
+required = true
+enum = ["tool", "check", "gatherer", "test", "practice"]
+
+[[tables.workings.fields]]
+name = "serves"
+type = "string"
+required = true
+
+[[tables.workings.fields]]
+name = "how"
+type = "string"
+required = true
+
+[[tables.workings.fields]]
+name = "why"
+type = "string"
+
+[[tables.workings.fields]]
+name = "evidence"
+type = "string"
+
+[[tables.workings.fields]]
+name = "uses"
+type = "string"
