@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.0](https://github.com/creation-guidelines/tad-engine/compare/tad-v0.10.1...tad-v0.11.0) (2026-12-09)
+
+
+### Features
+
+* tad q, r and sql write rows as csv when stdout is not a terminal ([#107](https://github.com/creation-guidelines/tad-engine/issues/107)) ([d98b426](https://github.com/creation-guidelines/tad-engine/commit/d98b42631145ce6b080170aa6f03c821c5038251))
+
 ## [0.10.1](https://github.com/creation-guidelines/tad-engine/compare/tad-v0.10.0...tad-v0.10.1) (2026-12-09)
 
 
