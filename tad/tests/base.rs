@@ -83,6 +83,32 @@ fn the_base_in_a_folder_is_found_from_the_root_and_from_inside() {
     std::fs::remove_dir_all(&r).unwrap();
 }
 
+/// A program or an agent reads tad's output through a pipe, not a terminal: rows come as csv when no
+/// --format is given (backlog compact-query-output), and --format still wins.
+#[test]
+fn rows_read_through_a_pipe_are_csv_unless_a_format_is_given() {
+    let r = repository("piped", "knowledge-base");
+    let q = tad(&r, &["q", "items"]);
+    assert!(q.status.success(), "{}", said(&q));
+    assert_eq!(
+        String::from_utf8_lossy(&q.stdout).trim(),
+        "id,status\na,open"
+    );
+
+    let s = tad(&r, &["sql", "SELECT id FROM items"]);
+    assert!(s.status.success(), "{}", said(&s));
+    assert_eq!(String::from_utf8_lossy(&s.stdout).trim(), "id\na");
+
+    let boxed = tad(&r, &["q", "items", "--format", "box"]);
+    assert!(boxed.status.success(), "{}", said(&boxed));
+    assert!(
+        String::from_utf8_lossy(&boxed.stdout).contains('┌'),
+        "{}",
+        said(&boxed)
+    );
+    std::fs::remove_dir_all(&r).unwrap();
+}
+
 #[test]
 fn a_base_outside_the_repository_is_refused() {
     for base in ["../elsewhere", "/tmp"] {
