@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.14.0](https://github.com/creation-guidelines/tad-engine/compare/tad-v0.13.0...tad-v0.14.0) (2026-12-09)
+
+
+### Features
+
+* the environment tad reads is declared in its argenv contract ([#124](https://github.com/creation-guidelines/tad-engine/issues/124)) ([0ab2e4e](https://github.com/creation-guidelines/tad-engine/commit/0ab2e4eb30b49eb5e6bc7d166b69232c746722bc))
+
+
+### Bug Fixes
+
+* update-pins keeps a base below tad 0.13.0 while its own ikb pin is older than 0.11.1 ([#120](https://github.com/creation-guidelines/tad-engine/issues/120)) ([a958717](https://github.com/creation-guidelines/tad-engine/commit/a9587171f74974c6965405749b346d1e5d7107f9))
+
 ## [0.13.0](https://github.com/creation-guidelines/tad-engine/compare/tad-v0.12.0...tad-v0.13.0) (2026-12-09)
 
 
