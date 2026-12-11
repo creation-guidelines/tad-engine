@@ -9,13 +9,14 @@ use std::process::{Command, Output};
 
 /// The pin line of linux-phone-oco/docs' bin/install-tad.sh on its main (2026-12-09), the line the script reads
 /// and moves; the rest of the follower's install script is a stand-in that installs a tad doing nothing, but
-/// whose canon exits with $TAD_CANON_EXIT.
+/// whose canon exits with $TAD_CANON_EXIT, and which records the commands it was run with in ~/tad-ran.
 const INSTALL: &str = r#"#!/bin/sh
 set -eu
 version="${TAD_VERSION:-0.8.0}"
 mkdir -p "$TAD_DEST"
 cat > "$TAD_DEST/tad" <<'TAD'
 #!/bin/sh
+echo "$1" >> "$HOME/tad-ran"
 [ "$1" != canon ] || exit "${TAD_CANON_EXIT:-0}"
 TAD
 chmod 755 "$TAD_DEST/tad"
@@ -205,6 +206,16 @@ fn a_bump_lands_from_its_own_worktree_and_the_clone_stays_on_main_and_clean() {
     assert_eq!(before.0, "main");
     assert_eq!(state(&lab), before);
     nothing_left(&lab);
+}
+
+/// The new tad canonicalizes the data, then lays out the .sql (tad fmt), before the bump is committed.
+#[test]
+fn a_bump_runs_the_new_tads_canon_and_then_its_fmt() {
+    let lab = lab("fmt", "0.8.0");
+    let o = update_pins(&lab, &[]);
+    assert!(o.status.success(), "{}", said(&o));
+    let ran = std::fs::read_to_string(lab.home.join("tad-ran")).unwrap();
+    assert_eq!(ran, "canon\nfmt\n");
 }
 
 #[test]

@@ -226,6 +226,7 @@ fn run() -> Result<()> {
     let format = get(&Contract::FORMAT);
     let tad_home = get(&Contract::TAD_HOME).map(PathBuf::from);
     let duckdb = get(&Contract::TAD_DUCKDB).map(PathBuf::from);
+    let sql_formatter = get(&Contract::TAD_SQL_FORMATTER).map(PathBuf::from);
     let find_engine = || tad::sql::DuckDb::find_with(duckdb.as_deref(), tad_home.as_deref());
     let many = |key: &str| -> Vec<String> {
         repeated
@@ -341,6 +342,17 @@ fn run() -> Result<()> {
             }
             .with_context(|| format!("{} {}", command.token(), s.name))?;
             print_outcome(&outcome);
+        }
+        Command::Fmt => {
+            // never refuses: what it says goes to stderr, and the run ends well
+            for said in tad::fmt::fmt(
+                &statements::root_of(&tables),
+                sql_formatter.as_deref(),
+                tad_home.as_deref(),
+                env!("CARGO_PKG_VERSION"),
+            ) {
+                eprintln!("{said}");
+            }
         }
         Command::Statements => {
             let root = statements::root_of(&tables);

@@ -147,6 +147,9 @@ mod tests {
         assert!(!pin.contains("@VERSION@"));
         let ci = std::fs::read_to_string(d.join(".github/workflows/tad.yml")).unwrap();
         assert!(ci.contains("./bin/install-tad.sh") && ci.contains("tad check"));
+        // the .sql is laid out before the diff of canonical data, so the diff catches what was not committed
+        assert!(ci.contains("tad fmt\n          tad canon\n"));
+        assert!(ci.contains("git diff HEAD --exit-code"));
         assert!(!d.join("docs").exists());
         let _ = std::fs::remove_dir_all(&d);
     }

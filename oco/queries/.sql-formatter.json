@@ -1,0 +1,16 @@
+{
+  "$schema": "https://raw.githubusercontent.com/creation-guidelines/tad-engine/tad-v0.17.0/schema/sql-formatter-style.schema.json",
+  "language": "duckdb",
+  "keywordCase": "preserve",
+  "functionCase": "preserve",
+  "dataTypeCase": "preserve",
+  "identifierCase": "preserve",
+  "tabWidth": 2,
+  "expressionWidth": 50,
+  "logicalOperatorNewline": "before",
+  "paramTypes": {
+    "named": [
+      "$"
+    ]
+  }
+}

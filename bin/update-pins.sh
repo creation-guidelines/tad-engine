@@ -1,6 +1,6 @@
 #!/bin/sh
 # Brings every repository that uses tad to tad's latest release: the pin in its bin/install-tad.sh
-# moved, the data re-canonicalized by the new tad, then landed through
+# moved, the data re-canonicalized and the .sql laid out by the new tad, then landed through
 # land - so each repository's own CI decides. Run weekly by the lab machine.
 #   update-pins.sh [OWNER/REPO...]    (default: the repositories listed in ./consumers)
 # Each repository's shared clone under ~/Projects is only fetched, never switched or reset: a pin is moved in a
@@ -56,6 +56,9 @@ for r in $repos; do
 		else
 			"$bin/tad" canon >/dev/null
 		fi
+		# and the .sql laid out by the new tad's fmt (it never refuses: what it cannot lay out it says and leaves)
+		# (a tad without fmt, or a fmt that fails, does not fail the bump)
+		"$bin/tad" fmt >/dev/null || echo "$r: tad fmt failed, the .sql stays as it is" >&2
 		n=$(git status --porcelain | wc -l)
 		if grep -q '^glimpses = ' oco.toml 2>/dev/null; then
 			OCOECO_BY="${OCOECO_BY:-tad update-pins}" ocoeco glimpse "tad $latest: the pin moved, the data re-canonicalized" --kind build >/dev/null
