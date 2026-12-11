@@ -1,0 +1,647 @@
+//! The web viewer (research tad-web-viewer, decision 2026-12-11-tad-view-in-the-browser): `tad view build
+//! DIR` writes a plain static folder that any static host serves and the reader's browser asks with
+//! DuckDB-Wasm - the base's tables as they are in git (`data/TABLE.json`, byte for byte), a manifest tad
+//! makes here from the declaration (`tad-view.json`), and the viewer itself (`index.html`, `view.js`),
+//! kept in the binary. The page re-derives nothing: the script that fills the tables, the types, the
+//! links between tables, the named queries and how each parameter is given are all said by the manifest.
+use crate::sql::{duckdb_type, load_script, DUCKDB_WASM_VERSION};
+use crate::statements::{self, Kind, Param, Statement, Type};
+use crate::{name_field, Declaration, Reference};
+use anyhow::{bail, Context, Result};
+use schemars::JsonSchema;
+use serde::Serialize;
+use std::collections::BTreeMap;
+use std::path::{Component, Path, PathBuf};
+
+/// Where the folder keeps the tables' files, and what the load script names them by.
+const DATA_FOLDER: &str = "data";
+/// The manifest's name in the folder, and its schema's under schema/ at the repository's root.
+const MANIFEST_FILE: &str = "tad-view.json";
+pub const MANIFEST_SCHEMA_FILE: &str = "tad-view.schema.json";
+
+const INDEX_HTML: &str = include_str!("view/index.html");
+const VIEW_JS: &str = include_str!("view/view.js");
+
+/// The gate of free SQL (decision 2026-12-11-tad-view-read-only-sql): the engine's own parser, asked
+/// whether the text is one statement it can serialize - which it does for what only reads, and answers
+/// "not implemented" for every write, EXPLAIN ANALYZE and the like. Nothing is read from the text by hand.
+const READ_ONLY_SQL: &str = "SELECT coalesce(json_extract_string(j, '$.error') = 'false' AND json_array_length(json_extract(j, '$.statements')) = 1, false) AS ok, \
+CASE WHEN json_extract_string(j, '$.error') = 'false' THEN CASE WHEN json_array_length(json_extract(j, '$.statements')) = 1 THEN NULL ELSE 'give one statement' END \
+ELSE coalesce(json_extract_string(j, '$.error_message'), 'the statement is not one that only reads') END AS why \
+FROM (SELECT json_serialize_sql(CAST(? AS VARCHAR)) AS j)";
+
+/// A table's file in the folder, relative to it.
+fn table_file(table: &str) -> String {
+    format!("{DATA_FOLDER}/{table}.json")
+}
+
+/// The schema of the manifest at tad's release `version`: raw GitHub at its tag, the first line of the file
+/// (the canon's practice schema-from-the-types).
+pub fn manifest_schema_url(version: &str) -> String {
+    schema_from_types::raw_url(
+        env!("CARGO_PKG_REPOSITORY"),
+        &format!("tad-v{version}"),
+        &format!("schema/{MANIFEST_SCHEMA_FILE}"),
+    )
+}
+
+/// What the viewer page reads: everything about the base it shows, made from the declaration.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct Manifest {
+    /// The base's title (the declaration's [site] title), when it has one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    pub engine: Engine,
+    /// The SQL that makes every table in the engine and fills it from `data/TABLE.json`: the script
+    /// `tad sql` runs, with paths relative to the folder.
+    pub load: String,
+    /// The gate free SQL passes: a query with one `?`, the statement as text, giving one row `ok, why` -
+    /// whether the engine reads it as exactly one statement that only reads (a SELECT, WITH, FROM, VALUES,
+    /// DESCRIBE or SHOW), and where it does not, why. The page runs nothing that is not `ok`.
+    pub read_only: String,
+    /// The tables, the about table first where there is one, then by name.
+    pub tables: Vec<TableView>,
+    /// The declared links between tables: `field` is `table.field`, and names a row of one of `to`.
+    pub references: Vec<Reference>,
+    /// The named queries (queries/NAME.sql), by name.
+    pub queries: BTreeMap<String, QueryView>,
+}
+
+/// The engine the page loads: DuckDB-Wasm at an exact version.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct Engine {
+    pub package: String,
+    pub version: String,
+    /// The ES module to import, as the CDN serves the package bundled.
+    pub module: String,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct TableView {
+    pub name: String,
+    /// The declared key: the fields whose values name a row.
+    pub key: Vec<String>,
+    /// The field a reference names a row by: the key when it is one field, else `id`.
+    pub name_field: String,
+    /// Its file in the folder, as the load script names it.
+    pub file: String,
+    /// How many rows its file holds.
+    pub rows: usize,
+    pub fields: Vec<FieldView>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct FieldView {
+    pub name: String,
+    /// The declared type: string, integer, number, boolean, date or list.
+    #[serde(rename = "type")]
+    pub ty: String,
+    /// The DuckDB type it is loaded as.
+    pub sql_type: String,
+    pub required: bool,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct QueryView {
+    /// What it does: the first paragraph of its header.
+    pub about: String,
+    pub params: Vec<ParamView>,
+    /// The statement with each `$NAME` written as `getvariable('NAME')`.
+    pub sql: String,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct ParamView {
+    /// As the header names it.
+    pub name: String,
+    /// The engine variable the statement reads it from (`run-at` is `run_at`).
+    pub variable: String,
+    /// Its DuckDB type.
+    #[serde(rename = "type")]
+    pub ty: String,
+    pub required: bool,
+    pub about: String,
+    /// The default as the header writes it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default: Option<String>,
+    /// How the text the reader gave becomes the variable's value: an expression with one `?`, run as
+    /// `SET VARIABLE variable = <this>` prepared, so no literal is written by the page.
+    pub from_text: String,
+    /// What the variable is when the reader gave nothing: an expression; absent where a value is required.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub when_empty: Option<String>,
+}
+
+/// An expression with one `?` that turns the text a person typed into a value of the parameter's type.
+fn from_text(ty: Type) -> &'static str {
+    match ty {
+        Type::String => "CAST(? AS VARCHAR)",
+        Type::Integer => "CAST(? AS BIGINT)",
+        Type::Number => "CAST(? AS DOUBLE)",
+        Type::Date => "CAST(? AS DATE)",
+        Type::Boolean => "(SELECT CASE v WHEN 'true' THEN TRUE WHEN 'yes' THEN TRUE WHEN '1' THEN TRUE WHEN 'false' THEN FALSE WHEN 'no' THEN FALSE WHEN '0' THEN FALSE ELSE error('is not true or false') END FROM (SELECT lower(trim(?)) AS v))",
+        Type::List => "[trim(x) for x in string_split(?, ',') if trim(x) <> '']::VARCHAR[]",
+    }
+}
+
+/// What a parameter is when nothing is given, as a statement run by `tad query` would take it.
+fn when_empty(p: &Param) -> Result<Option<String>> {
+    Ok(match (&p.default, p.required) {
+        (Some(d), _) if p.ty == Type::Date && d == "today" => Some("current_date".to_string()),
+        (Some(d), _) => Some(statements::literal(p.ty, d)?),
+        (None, false) => Some("NULL".to_string()),
+        (None, true) => None,
+    })
+}
+
+fn param_view(p: &Param) -> Result<ParamView> {
+    Ok(ParamView {
+        name: p.name.clone(),
+        variable: p.key(),
+        ty: duckdb_type(p.ty.name()).to_string(),
+        required: p.required,
+        about: p.summary.clone(),
+        default: p.default.clone(),
+        from_text: from_text(p.ty).to_string(),
+        when_empty: when_empty(p).with_context(|| format!("--{}", p.name))?,
+    })
+}
+
+fn query_view(s: &Statement) -> Result<QueryView> {
+    Ok(QueryView {
+        about: s.about.clone(),
+        params: s.params.iter().map(param_view).collect::<Result<_>>()?,
+        sql: s.with_variables()?,
+    })
+}
+
+/// The rows a table's file holds: its non-blank lines, as the engine reads them.
+fn rows_in(file: &Path) -> usize {
+    std::fs::read_to_string(file)
+        .map(|t| t.lines().filter(|l| !l.trim().is_empty()).count())
+        .unwrap_or(0)
+}
+
+/// The manifest of the base declared by `d`, whose files are in `data` and whose named statements are
+/// beside `tables`, the declaration's own file.
+pub fn manifest(tables: &Path, data: &Path, d: &Declaration) -> Result<Manifest> {
+    let mut views: Vec<TableView> = d
+        .tables
+        .iter()
+        .map(|(name, t)| TableView {
+            name: name.clone(),
+            key: t.key.clone(),
+            name_field: name_field(&d.tables, name).to_string(),
+            file: table_file(name),
+            rows: rows_in(&data.join(format!("{name}.json"))),
+            fields: t
+                .fields
+                .iter()
+                .map(|f| FieldView {
+                    name: f.name.clone(),
+                    ty: f.ty.clone(),
+                    sql_type: duckdb_type(&f.ty).to_string(),
+                    required: f.required,
+                })
+                .collect(),
+        })
+        .collect();
+    // stable: the about table, where there is one, ahead of the rest, which stay by name
+    views.sort_by_key(|t| t.name != "about");
+    let root = statements::root_of(tables);
+    let mut queries = BTreeMap::new();
+    for name in statements::names(&root, Kind::Query) {
+        let s = statements::load(&root, Kind::Query, &name)?;
+        queries.insert(
+            name.clone(),
+            query_view(&s).with_context(|| format!("query {name}"))?,
+        );
+    }
+    Ok(Manifest {
+        title: d.site.as_ref().and_then(|s| s.title.clone()),
+        engine: Engine {
+            package: "@duckdb/duckdb-wasm".into(),
+            version: DUCKDB_WASM_VERSION.into(),
+            module: format!(
+                "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@{DUCKDB_WASM_VERSION}/+esm"
+            ),
+        },
+        load: load_script(data, Path::new(DATA_FOLDER), d),
+        read_only: READ_ONLY_SQL.to_string(),
+        tables: views,
+        references: d.rules.references.clone(),
+        queries,
+    })
+}
+
+/// The manifest as it is written: pretty JSON naming its schema on its first line, ending in a newline.
+fn manifest_text(m: &Manifest, version: &str) -> Result<String> {
+    let json = serde_json::to_string_pretty(m)? + "\n";
+    schema_from_types::named(
+        schema_from_types::Format::Json,
+        &json,
+        &manifest_schema_url(version),
+    )
+    .context("naming the manifest's schema")
+}
+
+/// Writes a file only where it differs from what is there; whether it did.
+fn write_if_changed(path: &Path, bytes: &[u8]) -> Result<bool> {
+    if std::fs::read(path).is_ok_and(|now| now == bytes) {
+        return Ok(false);
+    }
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).with_context(|| format!("making {}", dir.display()))?;
+    }
+    std::fs::write(path, bytes).with_context(|| format!("writing {}", path.display()))?;
+    Ok(true)
+}
+
+/// What a build did to the folder.
+#[derive(Debug, Default)]
+pub struct Built {
+    pub tables: usize,
+    pub queries: usize,
+    /// The files it wrote (a file already as it should be is not written again) and the stale ones it removed.
+    pub written: Vec<String>,
+    pub removed: Vec<String>,
+}
+
+impl Built {
+    /// One line for the person who ran the build.
+    pub fn said(&self, out: &Path) -> String {
+        let did = if self.written.is_empty() && self.removed.is_empty() {
+            "nothing changed".to_string()
+        } else {
+            let mut s = format!("{} files written", self.written.len());
+            if !self.removed.is_empty() {
+                s.push_str(&format!(", removed {}", self.removed.join(", ")));
+            }
+            s
+        };
+        format!(
+            "{}: {} tables, {} queries; {did}",
+            out.display(),
+            self.tables,
+            self.queries
+        )
+    }
+}
+
+/// A path as the file system has it: the longest part that exists resolved (links and `..` included), what
+/// does not exist yet following as written.
+fn resolved(path: &Path) -> Result<PathBuf> {
+    let mut at =
+        std::path::absolute(path).with_context(|| format!("resolving {}", path.display()))?;
+    let mut rest = Vec::new();
+    loop {
+        if let Ok(real) = at.canonicalize() {
+            return Ok(rest.iter().rev().fold(real, |p, part| p.join(part)));
+        }
+        let part = at
+            .file_name()
+            .map(ToOwned::to_owned)
+            .with_context(|| format!("{} cannot be resolved", path.display()))?;
+        rest.push(part);
+        at.pop();
+    }
+}
+
+/// Refuses a folder the build would write over the base's own: the build copies the tables into
+/// `out/data` and writes the page beside it, so `out` may be neither the base's folder, nor its data
+/// folder or inside it, nor have `data` be that folder.
+fn refuse_the_bases_own_folders(tables: &Path, data: &Path, out: &Path) -> Result<()> {
+    let base = resolved(&statements::root_of(tables))?;
+    let data = resolved(data)?;
+    let target = resolved(out)?;
+    if target == base {
+        bail!(
+            "{} is the base's own folder: build the viewer in a folder of its own (for one beside the data: tad view build _site)",
+            out.display()
+        );
+    }
+    if target.starts_with(&data) {
+        bail!(
+            "{} is the base's data folder or inside it: build the viewer in a folder of its own",
+            out.display()
+        );
+    }
+    if resolved(&out.join(DATA_FOLDER))? == data {
+        bail!(
+            "{}/{DATA_FOLDER} is the base's data folder: the tables would be copied over themselves",
+            out.display()
+        );
+    }
+    Ok(())
+}
+
+/// The table files an earlier build left in `out`: those its manifest lists, each of the form data/NAME.
+fn left_by_the_last_build(out: &Path) -> Vec<String> {
+    let listed = std::fs::read(out.join(MANIFEST_FILE))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .and_then(|m| m.get("tables").cloned());
+    let Some(serde_json::Value::Array(tables)) = listed else {
+        return Vec::new();
+    };
+    tables
+        .iter()
+        .filter_map(|t| t.get("file")?.as_str().map(str::to_string))
+        .filter(|f| {
+            let mut parts = Path::new(f).components();
+            parts.next() == Some(Component::Normal(DATA_FOLDER.as_ref()))
+                && matches!(parts.next(), Some(Component::Normal(_)))
+                && parts.next().is_none()
+        })
+        .collect()
+}
+
+/// Makes `out` the viewer of the base: its tables' files as they are, the manifest, the page. Run again
+/// with nothing changed it writes nothing. Files of other kinds in `out` are left alone; a table file the
+/// last build left there and the declaration no longer names is removed - only those its manifest listed.
+/// A folder that is the base's own is refused before anything is written.
+pub fn build(
+    tables: &Path,
+    data: &Path,
+    d: &Declaration,
+    out: &Path,
+    version: &str,
+) -> Result<Built> {
+    refuse_the_bases_own_folders(tables, data, out)?;
+    let m = manifest(tables, data, d)?;
+    let before = left_by_the_last_build(out);
+    let mut built = Built {
+        tables: m.tables.len(),
+        queries: m.queries.len(),
+        ..Built::default()
+    };
+    let mut put = |relative: String, bytes: &[u8]| -> Result<()> {
+        if write_if_changed(&out.join(&relative), bytes)? {
+            built.written.push(relative);
+        }
+        Ok(())
+    };
+    let mut kept = Vec::new();
+    for t in d.tables.keys() {
+        let file = data.join(format!("{t}.json"));
+        if file.is_file() {
+            let relative = table_file(t);
+            put(
+                relative.clone(),
+                &std::fs::read(&file).with_context(|| format!("reading {}", file.display()))?,
+            )?;
+            kept.push(relative);
+        }
+    }
+    put(
+        MANIFEST_FILE.to_string(),
+        manifest_text(&m, version)?.as_bytes(),
+    )?;
+    put("index.html".to_string(), INDEX_HTML.as_bytes())?;
+    put("view.js".to_string(), VIEW_JS.as_bytes())?;
+    for relative in before.into_iter().filter(|f| !kept.contains(f)) {
+        if std::fs::remove_file(out.join(&relative)).is_ok() {
+            built.removed.push(relative);
+        }
+    }
+    built.removed.sort();
+    Ok(built)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn declared(toml: &str) -> Declaration {
+        toml::from_str(toml).unwrap()
+    }
+
+    fn folder(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("tad-view-unit-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("data")).unwrap();
+        dir
+    }
+
+    const TABLES: &str = r#"[site]
+title = "A base"
+
+[tables.zebras]
+key = ["id"]
+fields = [{ name = "id", type = "string", required = true }]
+
+[tables.about]
+key = ["id"]
+fields = [{ name = "id", type = "string", required = true }]
+
+[tables.items]
+key = ["id"]
+fields = [{ name = "id", type = "string", required = true }]
+"#;
+
+    #[test]
+    fn the_about_table_comes_first_then_the_rest_by_name_each_with_its_rows() {
+        let dir = folder("order");
+        std::fs::write(
+            dir.join("data/items.json"),
+            "{\"id\":\"a\"}\n{\"id\":\"b\"}\n",
+        )
+        .unwrap();
+        let m = manifest(
+            &dir.join("tables.toml"),
+            &dir.join("data"),
+            &declared(TABLES),
+        )
+        .unwrap();
+        let order: Vec<(&str, usize)> =
+            m.tables.iter().map(|t| (t.name.as_str(), t.rows)).collect();
+        assert_eq!(order, [("about", 0), ("items", 2), ("zebras", 0)]);
+        assert_eq!(m.title.as_deref(), Some("A base"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_parameter_says_how_it_is_given_and_what_it_is_when_it_is_not() {
+        let q = |h: &str| {
+            let s = statements::parse(Kind::Query, "q", &format!("-- q\n{h}\nSELECT 1")).unwrap();
+            query_view(&s).unwrap()
+        };
+        let p = &q("-- --n integer = 3 how many").params[0];
+        assert_eq!(p.ty, "BIGINT");
+        assert_eq!(p.when_empty.as_deref(), Some("3"));
+        let p = &q("-- --d date = today").params[0];
+        assert_eq!(p.when_empty.as_deref(), Some("current_date"));
+        let p = &q("-- --who string").params[0];
+        assert!(p.required && p.when_empty.is_none());
+        let p = &q("-- --tags list?").params[0];
+        assert_eq!(p.when_empty.as_deref(), Some("NULL"));
+        assert_eq!(p.ty, "VARCHAR[]");
+    }
+
+    #[test]
+    fn a_build_run_again_writes_nothing_and_drops_the_table_files_no_longer_declared() {
+        let dir = folder("again");
+        let out = dir.join("out");
+        std::fs::write(dir.join("data/items.json"), "{\"id\":\"a\"}\n").unwrap();
+        let d = declared(TABLES);
+        let first = build(
+            &dir.join("tables.toml"),
+            &dir.join("data"),
+            &d,
+            &out,
+            "0.0.0",
+        )
+        .unwrap();
+        assert_eq!(
+            first.written,
+            ["data/items.json", "tad-view.json", "index.html", "view.js"]
+        );
+        let second = build(
+            &dir.join("tables.toml"),
+            &dir.join("data"),
+            &d,
+            &out,
+            "0.0.0",
+        )
+        .unwrap();
+        assert!(
+            second.written.is_empty() && second.removed.is_empty(),
+            "{second:?}"
+        );
+        // a table the last build copied and the declaration no longer names is removed; a file the last
+        // build did not list - another json, a readme - is not the build's to remove
+        std::fs::write(dir.join("data/zebras.json"), "{\"id\":\"z\"}\n").unwrap();
+        build(
+            &dir.join("tables.toml"),
+            &dir.join("data"),
+            &d,
+            &out,
+            "0.0.0",
+        )
+        .unwrap();
+        assert!(out.join("data/zebras.json").is_file());
+        std::fs::write(out.join("data/other.json"), "mine").unwrap();
+        std::fs::write(out.join("data/README.md"), "kept").unwrap();
+        let fewer = declared(&TABLES.replace("[tables.zebras]", "[tables.zebras-no-more]"));
+        let third = build(
+            &dir.join("tables.toml"),
+            &dir.join("data"),
+            &fewer,
+            &out,
+            "0.0.0",
+        )
+        .unwrap();
+        assert_eq!(third.removed, ["data/zebras.json"]);
+        assert!(out.join("data/other.json").is_file() && out.join("data/README.md").is_file());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Where a build would write over the base - the base's folder, its data folder or inside it, or a
+    /// folder whose data is the base's - it is refused, before a file is written or removed.
+    #[test]
+    fn a_build_never_writes_over_the_bases_own_folders() {
+        let dir = folder("own");
+        let data = dir.join("data");
+        std::fs::write(data.join("items.json"), "{\"id\":\"a\"}\n").unwrap();
+        std::fs::write(data.join("stray.json"), "{\"id\":\"s\"}\n").unwrap();
+        let d = declared(TABLES);
+        let tables = dir.join("tables.toml");
+        let elsewhere = dir.join("elsewhere");
+        std::fs::create_dir_all(elsewhere.join("inner")).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&data, elsewhere.join("data")).unwrap();
+        for (what, out, data_given) in [
+            ("the base itself", dir.clone(), data.clone()),
+            (
+                "the base, written with a dot",
+                dir.join("data/.."),
+                data.clone(),
+            ),
+            ("the data folder", data.clone(), data.clone()),
+            ("inside the data folder", data.join("viewer"), data.clone()),
+            (
+                "data elsewhere, out the base",
+                dir.clone(),
+                elsewhere.join("inner"),
+            ),
+            #[cfg(unix)]
+            (
+                "a folder whose data is a link to the data",
+                elsewhere.clone(),
+                data.clone(),
+            ),
+        ] {
+            let e = build(&tables, &data_given, &d, &out, "0.0.0").unwrap_err();
+            assert!(format!("{e}").contains("base"), "{what}: {e}");
+        }
+        // nothing was written, nothing removed
+        assert!(!dir.join("index.html").exists() && !dir.join("tad-view.json").exists());
+        assert!(!data.join("viewer").exists());
+        assert!(data.join("stray.json").is_file() && data.join("items.json").is_file());
+        assert_eq!(
+            std::fs::read(data.join("items.json")).unwrap(),
+            b"{\"id\":\"a\"}\n"
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// The gate of free SQL, asked of the engine tad installs (`tad engine`) as the page asks it of
+    /// DuckDB-Wasm: one statement that only reads passes; every write, EXPLAIN ANALYZE, a second statement
+    /// behind a string that looks like a comment, and a syntax error do not.
+    #[test]
+    fn free_sql_passes_the_gate_only_where_the_engine_reads_one_statement_that_only_reads() {
+        let engine = crate::sql::DuckDb::find().expect("the pinned DuckDB: run tad engine");
+        let verdict = |sql: &str| -> (bool, String) {
+            let literal = format!("'{}'", sql.replace('\'', "''"));
+            let script = format!(
+                "CREATE TABLE t (i INTEGER);\n{};\n",
+                READ_ONLY_SQL.replacen('?', &literal, 1)
+            );
+            let out = crate::sql::SqlEngine::run(&engine, &script, "json").unwrap();
+            let rows: Vec<serde_json::Value> = serde_json::from_str(&out).unwrap();
+            (
+                rows[0]["ok"].as_bool().unwrap(),
+                rows[0]["why"].as_str().unwrap_or_default().to_string(),
+            )
+        };
+        for ok in [
+            "SELECT 1",
+            "SELECT 1;",
+            "SELECT 1 -- a comment",
+            "WITH a AS (SELECT 1 AS x) SELECT * FROM a",
+            "FROM t",
+            "VALUES (1)",
+            "SELECT * FROM (SUMMARIZE t)",
+            "DESCRIBE t",
+            "SHOW TABLES",
+        ] {
+            assert_eq!(verdict(ok), (true, String::new()), "{ok}");
+        }
+        for refused in [
+            "EXPLAIN ANALYZE INSERT INTO t VALUES (1)",
+            "EXPLAIN ANALYZE COPY t TO 'x.csv'",
+            "EXPLAIN SELECT '--'; DROP TABLE t",
+            "SELECT '--'; DROP TABLE t",
+            "SELECT 1; SELECT 2",
+            "INSERT INTO t VALUES (1)",
+            "WITH a AS (SELECT 1) INSERT INTO t SELECT * FROM a",
+            "DROP TABLE t",
+            "COPY t TO 'x.csv'",
+            "CREATE TABLE u (i INTEGER)",
+            "ATTACH 'x.db'",
+            "PRAGMA version",
+            "SELEC 1",
+            "",
+        ] {
+            let (ok, why) = verdict(refused);
+            assert!(!ok && !why.is_empty(), "{refused}: {why}");
+        }
+    }
+
+    /// The canon's practice schema-from-the-types: the committed schema is what the manifest's types
+    /// generate (`UPDATE_SCHEMAS=1 cargo test` renews it).
+    #[test]
+    fn the_schema_of_the_manifest_is_fresh() {
+        schema_from_types::hold::<Manifest>(&format!("../schema/{MANIFEST_SCHEMA_FILE}"));
+    }
+}

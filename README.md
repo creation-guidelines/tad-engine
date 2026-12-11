@@ -26,6 +26,7 @@ tad query NAME --PARAM V ...    # (tad q) run queries/NAME.sql: a named query; i
 tad record NAME --PARAM V ...   # (tad r) run records/NAME.sql: a named record; kept only if every rule holds
                                 # sql, q, r: rows as a box at a terminal, as csv through a pipe (--format box|csv|json|line|... to choose); `changed: TABLE` on stderr
 tad statements [queries|records]   # the named statements this place keeps, with their parameters
+tad view build DIR             # the base as a static folder any web server serves: its tables as they are, a manifest, a page that asks them with DuckDB-Wasm in the reader's browser (tables, rows, links, named queries, read-only SQL)
 tad completions bash|zsh|fish|nushell; tad man   # derived from the command line's contract (argenv)
 tad engine                     # install the SQL engine tad uses: DuckDB's pinned binary, checked by fingerprint
 tad declare --from-sql schema.sql   # translate a DuckDB schema into a declaration (refusing what it does not know)

@@ -105,6 +105,8 @@ pub struct Statement {
     pub name: String,
     /// What it does, in one line.
     pub summary: String,
+    /// The first paragraph of the header, its lines joined: what it does, in the words it was given.
+    pub about: String,
     pub params: Vec<Param>,
     pub body: String,
 }
@@ -172,6 +174,8 @@ pub fn load(root: &Path, kind: Kind, name: &str) -> Result<Statement> {
 /// Reads a statement's header and keeps its body.
 pub fn parse(kind: Kind, name: &str, text: &str) -> Result<Statement> {
     let mut summary = String::new();
+    let mut about = String::new();
+    let mut about_ended = false;
     let mut params: Vec<Param> = Vec::new();
     for line in text.lines() {
         let Some(comment) = line.trim_start().strip_prefix("--") else {
@@ -180,8 +184,19 @@ pub fn parse(kind: Kind, name: &str, text: &str) -> Result<Statement> {
         let comment = comment.trim();
         if let Some(rest) = comment.strip_prefix("--") {
             params.push(param(rest)?);
-        } else if summary.is_empty() && !comment.is_empty() {
-            summary = comment.to_string();
+            about_ended = true;
+        } else if comment.is_empty() {
+            about_ended = !about.is_empty();
+        } else {
+            if summary.is_empty() {
+                summary = comment.to_string();
+            }
+            if !about_ended {
+                if !about.is_empty() {
+                    about.push(' ');
+                }
+                about.push_str(comment);
+            }
         }
     }
     for (i, p) in params.iter().enumerate() {
@@ -199,6 +214,7 @@ pub fn parse(kind: Kind, name: &str, text: &str) -> Result<Statement> {
         kind,
         name: name.to_string(),
         summary,
+        about,
         params,
         body: text.to_string(),
     };
@@ -367,6 +383,17 @@ impl Statement {
         substitute(&self.body, &values)
     }
 
+    /// The body with every parameter written as the engine's variable of its name, `getvariable('NAME')`:
+    /// for an engine that is given each value by `SET VARIABLE` and splices no literal (tad view).
+    pub fn with_variables(&self) -> Result<String> {
+        let values: BTreeMap<String, String> = self
+            .params
+            .iter()
+            .map(|p| (p.key(), format!("getvariable('{}')", p.key())))
+            .collect();
+        substitute(&self.body, &values)
+    }
+
     /// How it is called, for a listing: `NAME --a TYPE [--b TYPE]  summary`.
     pub fn usage(&self) -> String {
         let mut s = self.name.clone();
@@ -517,6 +544,37 @@ mod tests {
             .unwrap_err()
             .to_string()
             .contains("tad's own word"));
+    }
+
+    #[test]
+    fn the_first_paragraph_of_the_header_is_what_it_is_about() {
+        let s = parse(
+            Kind::Query,
+            "q",
+            "-- One thing, said over\n--   two lines.\n--\n-- A second paragraph.\n-- --a string\nSELECT 1",
+        )
+        .unwrap();
+        assert_eq!(s.summary, "One thing, said over");
+        assert_eq!(s.about, "One thing, said over two lines.");
+        assert_eq!(
+            parse(Kind::Query, "q", "-- Alone\nSELECT 1").unwrap().about,
+            "Alone"
+        );
+    }
+
+    #[test]
+    fn a_parameter_can_be_written_as_the_engines_variable_outside_quotes_and_comments() {
+        let s = parse(Kind::Record, "decision", DECISION).unwrap();
+        let sql = s.with_variables().unwrap();
+        assert!(
+            sql.contains("VALUES (getvariable('project'), getvariable('why'), getvariable('size'), getvariable('date'), '$project stays', getvariable('gaps')); -- $project"),
+            "{sql}"
+        );
+        let hyphen = parse(Kind::Query, "q", "-- q\n-- --run-at date\nSELECT $run_at").unwrap();
+        assert!(hyphen
+            .with_variables()
+            .unwrap()
+            .ends_with("SELECT getvariable('run_at')"));
     }
 
     #[test]

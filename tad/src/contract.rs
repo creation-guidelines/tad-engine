@@ -16,6 +16,7 @@ pub enum Command {
     Init,
     Statements,
     Render,
+    View,
     Engine,
     Declare,
     Completions,
@@ -33,6 +34,7 @@ impl Command {
         Command::Record,
         Command::Statements,
         Command::Render,
+        Command::View,
         Command::Engine,
         Command::Declare,
         Command::Completions,
@@ -51,6 +53,7 @@ impl Command {
             Command::Record => "record",
             Command::Statements => "statements",
             Command::Render => "render",
+            Command::View => "view",
             Command::Engine => "engine",
             Command::Declare => "declare",
             Command::Completions => "completions",
@@ -70,6 +73,7 @@ impl Command {
             Command::Record => "Run a named record, records/NAME.sql: record NAME --PARAM VALUE ... (short: r); what it writes is kept only if every rule holds",
             Command::Statements => "The named statements this place keeps, with their parameters; statements queries|records prints their names alone",
             Command::Render => "Render documents from the data: one page per table, in Markdown and/or reStructuredText",
+            Command::View => "View the base on the web: view build DIR writes a static folder - its tables as they are, a manifest, a page - that any static host serves and the reader's browser asks with DuckDB-Wasm (tables, rows, links, named queries, free SQL; read-only)",
             Command::Engine => "Install the SQL engine tad uses: DuckDB's pinned binary, checked by fingerprint",
             Command::Declare => "Translate a schema written in SQL into a declaration (TOML), refusing what it does not know",
             Command::Completions => "Print shell completions: bash, zsh, fish or nushell",
@@ -99,7 +103,7 @@ contract! {
         key:         "tables",
         ty:          Type::Path,
         default:     Some(String::new()),
-        subcommands: &[Command::Check, Command::Canon, Command::Set, Command::Sql, Command::Query, Command::Record, Command::Statements, Command::Render],
+        subcommands: &[Command::Check, Command::Canon, Command::Set, Command::Sql, Command::Query, Command::Record, Command::Statements, Command::Render, Command::View],
         arg:         Some(Arg { value_name: "FILE", ..Arg::long("tables") }),
         summary:     "The declaration (default: tables.toml in the base - the nearest folder up holding one, else the folder tad.toml at the repository root names as base); named statements are kept beside it",
         ..Input::EMPTY
@@ -110,7 +114,7 @@ contract! {
         key:         "data",
         ty:          Type::Path,
         default:     Some(String::new()),
-        subcommands: &[Command::Check, Command::Canon, Command::Set, Command::Sql, Command::Query, Command::Record, Command::Render],
+        subcommands: &[Command::Check, Command::Canon, Command::Set, Command::Sql, Command::Query, Command::Record, Command::Render, Command::View],
         arg:         Some(Arg { value_name: "DIR", ..Arg::long("data") }),
         summary:     "The folder holding one TABLE.json file per table (default: data in the base)",
         ..Input::EMPTY
@@ -269,6 +273,29 @@ contract! {
         subcommands: &[Command::Init],
         arg:         Some(Arg { value_name: "DIR", ..Arg::positional(0) }),
         summary:     "The folder the database is started in (. for here); it is made if it is not there",
+        ..Input::EMPTY
+    };
+
+    /// What to do with the base on the web.
+    VIEW_ACTION: String, Command = Input {
+        key:         "action",
+        ty:          Type::Enum,
+        required:    true,
+        allowed:     &["build"],
+        subcommands: &[Command::View],
+        arg:         Some(Arg { value_name: "ACTION", ..Arg::positional(0) }),
+        summary:     "build: write the static folder the browser asks",
+        ..Input::EMPTY
+    };
+
+    /// The folder the viewer is built in.
+    OUT: String, Command = Input {
+        key:         "out",
+        ty:          Type::Path,
+        required:    true,
+        subcommands: &[Command::View],
+        arg:         Some(Arg { value_name: "DIR", ..Arg::positional(1) }),
+        summary:     "The folder the viewer is built in (made if it is not there; run again it writes only what changed, and leaves other files alone)",
         ..Input::EMPTY
     };
 

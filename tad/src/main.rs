@@ -313,6 +313,17 @@ fn run() -> Result<()> {
                 tad::render::render(&data, &declaration(&tables)?, &docs, &list)?
             );
         }
+        Command::View => {
+            let out = PathBuf::from(get(&Contract::OUT).context("view build needs a DIR")?);
+            let built = tad::view::build(
+                &tables,
+                &data,
+                &declaration(&tables)?,
+                &out,
+                env!("CARGO_PKG_VERSION"),
+            )?;
+            println!("{}", built.said(&out));
+        }
         Command::Engine => {
             let path = tad::sql::install_engine(tad_home.as_deref())?;
             println!(
