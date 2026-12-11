@@ -1,6 +1,6 @@
 #!/bin/sh
 # Brings every repository that uses tad to tad's latest release: the pin in its bin/install-tad.sh
-# moved, the data re-canonicalized and the documents re-rendered by the new tad, then landed through
+# moved, the data re-canonicalized by the new tad, then landed through
 # land - so each repository's own CI decides. Run weekly by the lab machine.
 #   update-pins.sh [OWNER/REPO...]    (default: the repositories listed in ./consumers)
 # Each repository's shared clone under ~/Projects is only fetched, never switched or reset: a pin is moved in a
@@ -50,20 +50,19 @@ for r in $repos; do
 		sed -i "s/^version=\"\${TAD_VERSION:-$pin}\"\$/version=\"\${TAD_VERSION:-$latest}\"/" bin/install-tad.sh
 		grep -q "TAD_VERSION:-$latest}" bin/install-tad.sh || { echo "$r: the pin did not move" >&2; exit 1; }
 		TAD_DEST="$bin" TAD_VERSION="$latest" ./bin/install-tad.sh >/dev/null
-		# a base started by tad init has no Makefile: tad itself canonicalizes and renders; one command a line, so set -e stops at each
+		# a base started by tad init has no Makefile: tad itself canonicalizes
 		if [ -f Makefile ]; then
-			PATH="$bin:$PATH" make canon render >/dev/null
+			PATH="$bin:$PATH" make canon >/dev/null
 		else
 			"$bin/tad" canon >/dev/null
-			"$bin/tad" render >/dev/null
 		fi
 		n=$(git status --porcelain | wc -l)
 		if grep -q '^glimpses = ' oco.toml 2>/dev/null; then
-			OCOECO_BY="${OCOECO_BY:-tad update-pins}" ocoeco glimpse "tad $latest: the pin moved, the data and documents re-rendered" --kind build >/dev/null
+			OCOECO_BY="${OCOECO_BY:-tad update-pins}" ocoeco glimpse "tad $latest: the pin moved, the data re-canonicalized" --kind build >/dev/null
 			GIT_AUTHOR_NAME="${GIT_NAME:-tad update-pins}" GIT_COMMITTER_NAME="${GIT_NAME:-tad update-pins}" GIT_AUTHOR_EMAIL="${GIT_EMAIL:-agent@creation-guidelines}" GIT_COMMITTER_EMAIL="${GIT_EMAIL:-agent@creation-guidelines}" ocoeco commit >/dev/null
 		else
 			git add -A
-			git -c user.name="${GIT_NAME:-tad update-pins}" -c user.email="${GIT_EMAIL:-agent@creation-guidelines}" commit -qm "build: tad $latest" -m "The pin moves from $pin to $latest; the data re-canonicalized and the documents re-rendered by it ($n files changed)."
+			git -c user.name="${GIT_NAME:-tad update-pins}" -c user.email="${GIT_EMAIL:-agent@creation-guidelines}" commit -qm "build: tad $latest" -m "The pin moves from $pin to $latest; the data re-canonicalized by it ($n files changed)."
 		fi
 		if land >/dev/null 2>&1; then echo "$r: tad $pin -> $latest, landed ($n files)"; else echo "$r: tad $latest refused by land or its checks; build/tad-$latest stays only as the pull request land opened, if it got that far" >&2; exit 1; fi
 	)

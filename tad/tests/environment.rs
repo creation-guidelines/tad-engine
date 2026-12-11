@@ -1,17 +1,17 @@
 //! The environment tad reads is declared in its argenv contract (backlog argenv-surface; contract.rs's
-//! DOCS_FORMAT, TAD_DUCKDB and TAD_HOME, the last tested by engine.rs): each variable still reaches what it
-//! sets, through the contract rather than a read by hand.
+//! TAD_DUCKDB and TAD_HOME, the last tested by engine.rs): each variable still reaches what it sets,
+//! through the contract rather than a read by hand.
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-/// tests/render/found: a base with tables and rows, read only.
+/// tests/environment: a base with a table and a row, read only.
 fn base() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/render/found")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/environment")
 }
 
 fn tad(env: &[(&str, &str)], args: &[&str]) -> Output {
     let mut c = Command::new(env!("CARGO_BIN_EXE_tad"));
-    for v in ["DOCS_FORMAT", "TAD_DUCKDB", "TAD_HOME"] {
+    for v in ["TAD_DUCKDB", "TAD_HOME"] {
         c.env_remove(v);
     }
     c.envs(env.iter().copied())
@@ -29,42 +29,11 @@ fn said(o: &Output) -> String {
     )
 }
 
+/// sql's rows are written as --format says. Needs tad's DuckDB (`tad engine`, which land-check runs
+/// before the tests).
 #[test]
-fn docs_format_chooses_the_pages_when_format_is_not_given() {
-    let docs = std::env::temp_dir().join(format!("tad-env-docs-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&docs);
-    let o = tad(
-        &[("DOCS_FORMAT", "rst")],
-        &["render", "--docs", docs.to_str().unwrap()],
-    );
-    assert!(o.status.success(), "{}", said(&o));
-    assert!(docs.join("index.rst").is_file(), "{}", said(&o));
-    assert!(!docs.join("index.md").exists(), "{}", said(&o));
-    std::fs::remove_dir_all(&docs).unwrap();
-}
-
-#[test]
-fn format_beats_docs_format_on_render() {
-    let docs = std::env::temp_dir().join(format!("tad-env-beats-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&docs);
-    let o = tad(
-        &[("DOCS_FORMAT", "rst")],
-        &["render", "--format", "md", "--docs", docs.to_str().unwrap()],
-    );
-    assert!(o.status.success(), "{}", said(&o));
-    assert!(docs.join("index.md").is_file(), "{}", said(&o));
-    assert!(!docs.join("index.rst").exists(), "{}", said(&o));
-    std::fs::remove_dir_all(&docs).unwrap();
-}
-
-/// The reason DOCS_FORMAT is an input apart from --format: sql's rows never read it. Needs tad's DuckDB
-/// (`tad engine`, which land-check runs before the tests).
-#[test]
-fn sql_rows_do_not_read_docs_format() {
-    let o = tad(
-        &[("DOCS_FORMAT", "rst")],
-        &["sql", "SELECT 1 AS one", "--format", "json"],
-    );
+fn sql_rows_are_written_as_format_says() {
+    let o = tad(&[], &["sql", "SELECT 1 AS one", "--format", "json"]);
     assert!(o.status.success(), "{}", said(&o));
     assert!(
         String::from_utf8_lossy(&o.stdout).contains("\"one\""),

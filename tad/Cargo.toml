@@ -20,14 +20,12 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sqlparser = "0.64"
 toml = "1"
-fancy-regex = "0.21"
 schemars = "1"
 schema-from-types = { git = "https://github.com/grenudi/schema-from-types", tag = "v0.1.1" }
-unicode-width = "0.2"
 
 [package.metadata.deb]
 maintainer = "creation-guidelines <agent@creation-guidelines>"
-extended-description = "An open, transparent, easily accessible database: text files in git, tables declared as data, every row checked, canonical form, checked edits, documents rendered from data."
+extended-description = "An open, transparent, easily accessible database: text files in git, tables declared as data, every row checked, canonical form, checked edits."
 assets = [
     ["target/release/tad", "usr/bin/", "755"],
     ["generated/tad.bash", "usr/share/bash-completion/completions/tad", "644"],

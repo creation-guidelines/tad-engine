@@ -15,7 +15,6 @@ pub enum Command {
     Record,
     Init,
     Statements,
-    Render,
     View,
     Engine,
     Declare,
@@ -33,7 +32,6 @@ impl Command {
         Command::Query,
         Command::Record,
         Command::Statements,
-        Command::Render,
         Command::View,
         Command::Engine,
         Command::Declare,
@@ -52,7 +50,6 @@ impl Command {
             Command::Query => "query",
             Command::Record => "record",
             Command::Statements => "statements",
-            Command::Render => "render",
             Command::View => "view",
             Command::Engine => "engine",
             Command::Declare => "declare",
@@ -72,7 +69,6 @@ impl Command {
             Command::Query => "Run a named query, queries/NAME.sql: query NAME --PARAM VALUE ... (short: q); it reads and changes nothing",
             Command::Record => "Run a named record, records/NAME.sql: record NAME --PARAM VALUE ... (short: r); what it writes is kept only if every rule holds",
             Command::Statements => "The named statements this place keeps, with their parameters; statements queries|records prints their names alone",
-            Command::Render => "Render documents from the data: one page per table, in Markdown and/or reStructuredText",
             Command::View => "View the base on the web: view build DIR writes a static folder - its tables as they are, a manifest, a page - that any static host serves and the reader's browser asks with DuckDB-Wasm (tables, rows, links, named queries, free SQL; read-only)",
             Command::Engine => "Install the SQL engine tad uses: DuckDB's pinned binary, checked by fingerprint",
             Command::Declare => "Translate a schema written in SQL into a declaration (TOML), refusing what it does not know",
@@ -103,7 +99,7 @@ contract! {
         key:         "tables",
         ty:          Type::Path,
         default:     Some(String::new()),
-        subcommands: &[Command::Check, Command::Canon, Command::Set, Command::Sql, Command::Query, Command::Record, Command::Statements, Command::Render, Command::View],
+        subcommands: &[Command::Check, Command::Canon, Command::Set, Command::Sql, Command::Query, Command::Record, Command::Statements, Command::View],
         arg:         Some(Arg { value_name: "FILE", ..Arg::long("tables") }),
         summary:     "The declaration (default: tables.toml in the base - the nearest folder up holding one, else the folder tad.toml at the repository root names as base); named statements are kept beside it",
         ..Input::EMPTY
@@ -114,7 +110,7 @@ contract! {
         key:         "data",
         ty:          Type::Path,
         default:     Some(String::new()),
-        subcommands: &[Command::Check, Command::Canon, Command::Set, Command::Sql, Command::Query, Command::Record, Command::Render, Command::View],
+        subcommands: &[Command::Check, Command::Canon, Command::Set, Command::Sql, Command::Query, Command::Record, Command::View],
         arg:         Some(Arg { value_name: "DIR", ..Arg::long("data") }),
         summary:     "The folder holding one TABLE.json file per table (default: data in the base)",
         ..Input::EMPTY
@@ -124,9 +120,9 @@ contract! {
     FORMAT: String, Command = Input {
         key:         "format",
         ty:          Type::String,
-        subcommands: &[Command::Sql, Command::Query, Command::Record, Command::Render],
+        subcommands: &[Command::Sql, Command::Query, Command::Record],
         arg:         Some(Arg { value_name: "FORMAT", ..Arg::long("format") }),
-        summary:     "How it is written: rows as box, csv, json, markdown, table or line (default box at a terminal, else csv); pages as md, rst or md,rst (default DOCS_FORMAT, else md)",
+        summary:     "How rows are written: box, csv, json, markdown, table or line (default box at a terminal, else csv)",
         ..Input::EMPTY
     };
 
@@ -137,26 +133,6 @@ contract! {
         subcommands: &[Command::Declare, Command::Check],
         arg:         Some(Arg { value_name: "FILE", ..Arg::long("from-sql") }),
         summary:     "A schema written in SQL, as DuckDB writes it, translated into a declaration",
-        ..Input::EMPTY
-    };
-
-    /// Where pages are rendered.
-    DOCS: String, Command = Input {
-        key:         "docs",
-        ty:          Type::Path,
-        subcommands: &[Command::Render],
-        arg:         Some(Arg { value_name: "DIR", ..Arg::long("docs") }),
-        summary:     "Where the pages are written (default: docs in the base; nowhere where tad.toml says pages = \"on-demand\")",
-        ..Input::EMPTY
-    };
-
-    /// The pages' formats when --format is not given (render only: sql, q and r leave it alone).
-    DOCS_FORMAT: String, Command = Input {
-        key:         "docs_format",
-        ty:          Type::String,
-        subcommands: &[Command::Render],
-        env:         Some(Env::new("DOCS_FORMAT")),
-        summary:     "The pages' formats when --format is not given: md, rst or md,rst (default md)",
         ..Input::EMPTY
     };
 

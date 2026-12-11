@@ -75,13 +75,10 @@ fn root_files_folder(dir: &Path) -> Result<PathBuf> {
 }
 
 /// Starts a bare database in `dir`, refusing - and writing nothing - where any of its files is there
-/// already. Returns the paths written, the pages rendered from the empty declaration among them, so that
-/// the check CI runs holds from the first commit - none where the repository's tad.toml makes its pages on
-/// demand. For a base in a folder of a repository, the pin and the workflow go at the repository's root.
+/// already. Returns the paths written. For a base in a folder of a repository, the pin and the workflow
+/// go at the repository's root.
 pub fn init(dir: &Path, version: &str) -> Result<Vec<String>> {
-    // where the repository makes its pages on demand, a new base keeps none either; read first, so that
-    // a tad.toml that does not read leaves nothing written
-    let pages = crate::base::pages(dir)?;
+    // the root's tad.toml is read before anything is written: one that does not read leaves nothing
     let root = root_files_folder(dir)?;
     let at_root = root.as_path() != dir;
     let folder = |place: Place| if place == Place::Root { &root } else { dir };
@@ -117,17 +114,6 @@ pub fn init(dir: &Path, version: &str) -> Result<Vec<String>> {
             path.to_string()
         });
     }
-    if pages == crate::base::Pages::OnDemand {
-        return Ok(written);
-    }
-    let declaration: crate::Declaration = toml::from_str(include_str!("init/tables.toml"))?;
-    crate::render::render(
-        &dir.join("data"),
-        &declaration,
-        &dir.join("docs"),
-        &["md".to_string()],
-    )?;
-    written.push("docs/".to_string());
     Ok(written)
 }
 
@@ -161,17 +147,7 @@ mod tests {
         assert!(!pin.contains("@VERSION@"));
         let ci = std::fs::read_to_string(d.join(".github/workflows/tad.yml")).unwrap();
         assert!(ci.contains("./bin/install-tad.sh") && ci.contains("tad check"));
-        assert!(d.join("docs").is_dir());
-        // what was rendered is what render writes again: the check CI runs holds from the first commit
-        let before = std::fs::read_dir(d.join("docs")).unwrap().count();
-        crate::render::render(
-            &d.join("data"),
-            &declaration,
-            &d.join("docs"),
-            &["md".into()],
-        )
-        .unwrap();
-        assert_eq!(before, std::fs::read_dir(d.join("docs")).unwrap().count());
+        assert!(!d.join("docs").exists());
         let _ = std::fs::remove_dir_all(&d);
     }
 

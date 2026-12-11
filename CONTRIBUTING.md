@@ -11,7 +11,7 @@ next version number and to write `CHANGELOG.md`, so the type you pick has a real
 |---|---|---|
 | `feat` | New content, a new table, a new column, a new capability | minor |
 | `fix` | A correction: wrong fact, wrong constraint, a bug in `.tad/` | patch |
-| `docs` | Hand-written docs only (README, this file, AGENTS.md) - not the generated `docs/` pages, which travel with the `feat`/`fix` commit that changed the data | patch, no changelog entry by default |
+| `docs` | Hand-written docs only (README, this file, AGENTS.md) | patch, no changelog entry by default |
 | `refactor` | Reshaping data or tooling with no behavior or content change | patch, no changelog entry |
 | `chore` | Housekeeping: dependency bumps, formatting | no bump, no changelog entry |
 | `ci` | Workflow changes | no bump, no changelog entry |
