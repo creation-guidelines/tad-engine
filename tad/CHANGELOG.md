@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.17.0](https://github.com/creation-guidelines/tad-engine/compare/tad-v0.16.0...tad-v0.17.0) (2026-12-11)
+
+
+### Features
+
+* tad fmt lays out a base's .sql: pinned sql-formatter and a leading-|| pass ([#148](https://github.com/creation-guidelines/tad-engine/issues/148)) ([3e5683b](https://github.com/creation-guidelines/tad-engine/commit/3e5683b9cb6133801f29fa20f8ba9c7d449ba2fc))
+
 ## [0.16.0](https://github.com/creation-guidelines/tad-engine/compare/tad-v0.15.0...tad-v0.16.0) (2026-12-11)
 
 
