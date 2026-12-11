@@ -1,0 +1,50 @@
+# The SQL formatter tad fmt runs: sql-formatter (sql-formatter-org, MIT) has no binary of its own, so
+# this builds one per platform with deno compile, from pinned versions of both, and publishes them as the
+# release sql-formatter-vVERSION of this repository, with their sha256. tad pins those fingerprints
+# beside DuckDB's (decision 2026-12-11-sql-laid-out-by-sql-formatter). Run by hand when the pin moves;
+# it refuses to replace a release that exists.
+name: sql-formatter
+on:
+  workflow_dispatch:
+permissions: {}
+env:
+  DENO_VERSION: 2.9.9
+  SQL_FORMATTER_VERSION: 15.10.0
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: deno, checked by its own sha256
+        run: |
+          set -eu
+          zip=deno-x86_64-unknown-linux-gnu.zip
+          curl -fsSLO "https://github.com/denoland/deno/releases/download/v$DENO_VERSION/$zip"
+          curl -fsSLO "https://github.com/denoland/deno/releases/download/v$DENO_VERSION/$zip.sha256sum"
+          sha256sum -c "$zip.sha256sum"
+          unzip -q "$zip"
+      - name: one binary per platform
+        run: |
+          set -eu
+          for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu; do
+            ./deno compile -A --target "$target" --output "sql-formatter-$SQL_FORMATTER_VERSION-$target" "npm:sql-formatter@$SQL_FORMATTER_VERSION"
+          done
+          ./"sql-formatter-$SQL_FORMATTER_VERSION-x86_64-unknown-linux-gnu" --version | grep -qx "$SQL_FORMATTER_VERSION"
+          sha256sum sql-formatter-* > SHA256SUMS
+          cat SHA256SUMS
+      - name: the release, never replaced
+        run: |
+          set -eu
+          tag="sql-formatter-v$SQL_FORMATTER_VERSION"
+          if gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "$tag exists; a new build would change its fingerprints - nothing published" >&2
+            exit 1
+          fi
+          gh release create "$tag" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
+            --title "sql-formatter $SQL_FORMATTER_VERSION for tad fmt" \
+            --notes "sql-formatter $SQL_FORMATTER_VERSION (https://github.com/sql-formatter-org/sql-formatter, MIT) compiled with deno $DENO_VERSION, one binary per platform, for tad fmt. Not a tad release." \
+            sql-formatter-* SHA256SUMS
