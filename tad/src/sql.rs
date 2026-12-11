@@ -477,7 +477,7 @@ fields = [{ name = "id", type = "string", required = true }, { name = "text", ty
         )
         .unwrap();
         let dir =
-            std::env::temp_dir().join(format!("tad-sql-test-{}-{}", std::process::id(), rand()));
+            std::env::temp_dir().join(format!("tad-sql-test-{}-{}", std::process::id(), unique()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
@@ -493,11 +493,12 @@ fields = [{ name = "id", type = "string", required = true }, { name = "text", ty
         (dir, d)
     }
 
-    fn rand() -> u128 {
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
+    /// A number no other call in this process gets: a test's folder of its own. The clock's nanoseconds
+    /// were not - tests run in parallel read the same one, shared a folder, and wrote over each other's
+    /// rows (6 failures in 200 runs, 2026-12-11).
+    fn unique() -> u64 {
+        static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     }
 
     #[test]
@@ -654,7 +655,7 @@ fields = [{ name = "id", type = "string", required = true }, { name = "text", ty
     /// fingerprint written, is not, and is installed again (backlog engine-install-race).
     #[test]
     fn only_a_binary_with_its_fingerprint_beside_it_is_installed() {
-        let d = std::env::temp_dir().join(format!("tad-installed-{}", rand()));
+        let d = std::env::temp_dir().join(format!("tad-installed-{}", unique()));
         std::fs::create_dir_all(&d).unwrap();
         let binary = d.join("duckdb");
         assert!(!installed(&binary));
