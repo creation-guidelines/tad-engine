@@ -24,7 +24,8 @@ tad record NAME --PARAM V ...   # (tad r) run records/NAME.sql: a named record; 
                                 # sql, q, r: rows as a box at a terminal, as csv through a pipe (--format box|csv|json|line|... to choose); `changed: TABLE` on stderr
 tad fmt                        # lay out the base's .sql canonically (sql-formatter, style in .sql-formatter.json); never refuses
 tad statements [queries|records]   # the named statements this place keeps, with their parameters
-tad view build DIR             # the base as a static folder any web server serves: its tables as they are, a manifest, a page that asks them with DuckDB-Wasm in the reader's browser (tables, rows, links, named queries, read-only SQL)
+tad view build DIR [--engine local]   # the base as a static folder any web server serves: its tables as they are, a manifest, a page that asks them with DuckDB-Wasm in the reader's browser (tables, rows, links, named queries, read-only SQL); --engine local keeps the engine in the folder
+tad view serve [DIR] [--listen ADDR]  # a folder (default: the base, built) on this machine, for a look before it is published
 tad completions bash|zsh|fish|nushell; tad man   # derived from the command line's contract (argenv)
 tad engine                     # install the SQL engine tad uses: DuckDB's pinned binary, checked by fingerprint
 tad declare --from-sql schema.sql   # translate a DuckDB schema into a declaration (refusing what it does not know)
@@ -108,14 +109,121 @@ projects extend) and name the field a new row is dated by (`dated`, filled with 
 `references` (a field names a row of other tables), `appears_in` (every row is cited somewhere) and
 `no_mirror` (a symmetric relation is not recorded both ways). A row is named by the table's key when that is one field, else by `id`.
 
-## The web viewer's title
+## The web viewer
 
-`tad view build` reads one presentation key from `tables.toml`, the viewer's title:
+`tad view build DIR` writes a plain static folder: the base's tables as they are in git (`data/TABLE.json`,
+byte for byte), a manifest tad makes from the declaration (`tad-view.json`: the load script, the references,
+the named queries with their typed parameters), and a small page that runs the load script in
+[DuckDB-Wasm](https://github.com/duckdb/duckdb-wasm) in the reader's browser. The reader sees the tables, their
+rows, the links along the declared references, the named queries as forms, and can write free SQL - read-only,
+a statement the engine itself does not read as one that only reads is not run. Nothing is kept; reload and it is
+as it was. The engine is single-threaded, so no COOP/COEP header is asked of the host: any static host serves
+the folder. Run again with nothing changed, the build writes nothing; it never writes in the base's own
+folders. The viewer's title is one presentation key of `tables.toml`:
 
 ```toml
 [site]
 title = "My base"
 ```
+
+### Seeing it: `tad view serve`
+
+A browser will not start a worker or fetch a file from `file://`, so the folder needs a server. `tad view serve [DIR]`
+is the smallest one - Rust's standard library alone, nothing to install: it answers GET and HEAD for the files of
+DIR (`.wasm` as `application/wasm`, `.js`, `.json` and `.html` with their types), and nothing outside it - not
+by `..`, however it is encoded, not by a link out of the folder, and not a name with a dot in front (`.env`,
+`.git/...`). It is for a look on this machine and holds to that: a request's head must arrive within ten
+seconds, at most 64 connections are answered at once, and a `Host` that is not this machine's (or the address
+listened on) is refused, so that a page of another site whose name was rebound to 127.0.0.1 cannot read the
+folder. With no DIR it builds the base into a scratch folder - one per base, `view/` under tad's own folder
+(`TAD_HOME`), made for the user alone (mode 0700, its owner checked), named by a hash of the base's place and
+built again in place each run - and serves that. It listens on `127.0.0.1` at a free port and prints the
+address alone on stdout; `--listen ADDR` (`HOST:PORT`, or a port on this machine alone) names another, and an
+address that is not this machine's is warned of on stderr. It runs until stopped.
+
+```
+$ tad view serve
+http://127.0.0.1:41873/
+```
+
+### The engine: the CDN's, or the folder's own
+
+By default the page loads the pinned DuckDB-Wasm from jsDelivr (about 7 MB on a visitor's first visit, cached
+after) and DuckDB-Wasm fetches its json extension from extensions.duckdb.org. `tad view build DIR --engine local`
+keeps both in the folder instead: the pinned bundle (the module, the wasm and worker of each of the eh and mvp
+bundles) and the json extension's wasm are downloaded once into tad's own folder (`TAD_HOME`), checked by SHA-256
+- a file that does not match is never used - and copied into `DIR/engine/`, and the page loads them from there:
+nothing is asked of jsDelivr or of DuckDB's host, which is what an offline or air-tight host needs. The cost is
+size: measured, the engine is 80.6 MB (`duckdb-mvp.wasm` 41.3 MB, `duckdb-eh.wasm` 35.9 MB, the rest 3.4 MB), 80.9
+MB with the oco/ base, the largest file within GitHub Pages' 100 MB file limit; a reader's browser fetches one of
+the two wasm files, about 36 MB, uncompressed unless the host compresses. So the CDN stays the default, and
+`--engine local` is for the host that must not depend on others. Every file is held to its pinned SHA-256 again
+as it is copied, and read before the first file of the build is written, so that a failure leaves no half
+folder. Where the last build kept the engine, `engine/` is the build's own: a later build removes what is in it
+and is not the engine now - the files of an older pin, or all of it when the build takes the CDN - and nothing
+outside `engine/`. `tad view serve` takes `--engine` too, with no DIR.
+
+### Publishing
+
+The folder is the whole product; where it is served is the host's concern, and tad depends on none. Publishing a
+base on the web is its owner's decision: these are recipes, turned on nowhere.
+
+**GitHub Pages, from a workflow** - three steps: tad from the repository's pinned release (`bin/install-tad.sh`,
+which `tad init` writes and `bin/update-pins.sh` moves; the pin must be a release that has `tad view`), the build,
+and Pages' two actions. In the repository's settings, Pages' source is "GitHub Actions". Copy this to
+`.github/workflows/pages.yml`:
+
+```yaml
+name: pages
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: tad, from its pinned release
+        run: TAD_DEST="$HOME/.local/bin" ./bin/install-tad.sh && echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: the viewer
+        run: tad view build _site
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v5
+```
+
+Add `--engine local` to the build step for a site that loads nothing from other hosts (80 MB; Pages' site limit
+is 1 GB). The build needs no DuckDB: it only reads files. For a base in a folder of the repository, tad finds it
+(see "Where the base is"); the workflow needs no `cd`.
+
+**GitHub Pages, with no CI** - build locally into the folder Pages serves (`docs/` on the branch Pages is set to,
+or a branch of its own) and commit it:
+
+```
+tad view build docs
+git add docs && git commit -m "the viewer"
+```
+
+Pages' source is then "Deploy from a branch" and that folder. Whether the folder is current is a check of its own:
+a build into a scratch folder is identical to it (`tad view build /tmp/check && diff -r /tmp/check docs`), which
+a hook or a CI step can require.
+
+**Any other static host** - Codeberg Pages, a web server's directory, an object store: `tad view build DIR` where it
+serves from, or copy the built folder there. Nothing is asked of the host beyond serving files with their types
+(`.wasm` as `application/wasm`, `.js` as JavaScript - the usual defaults); `tad view serve` shows what it will see.
 
 ## Using it
 

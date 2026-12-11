@@ -23,6 +23,10 @@ pub const DUCKDB_VERSION: &str = "1.5.5";
 /// (the last plain release, 1.32.0, is older than tad's DuckDB; this dev build carries DuckDB 1.5.4 -
 /// research tad-web-viewer-free-sql-proof). The only place the pin is written.
 pub const DUCKDB_WASM_VERSION: &str = "1.33.1-dev57.0";
+/// The DuckDB that pinned DuckDB-Wasm carries (its `SELECT version()`, which tests/browser.rs holds the page
+/// to): the extension repository is laid out by it. Pinned beside the Wasm's version - the one place both are
+/// written - because the one is not derived from the other.
+pub const DUCKDB_WASM_CARRIES: &str = "v1.5.4";
 /// (this machine's architecture, DuckDB's name for it, the SHA-256 of its archive)
 const DUCKDB_ARCHIVES: [(&str, &str, &str); 2] = [
     (
@@ -56,11 +60,11 @@ pub fn engine_path(tad_home: Option<&Path>) -> PathBuf {
         .join("duckdb")
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn sha256_of(path: &Path) -> Result<String> {
+pub(crate) fn sha256_of(path: &Path) -> Result<String> {
     use sha2::{Digest, Sha256};
     Ok(hex(Sha256::digest(
         std::fs::read(path).with_context(|| format!("reading {}", path.display()))?,

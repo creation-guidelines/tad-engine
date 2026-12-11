@@ -13,6 +13,9 @@ use serde::Serialize;
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
+pub mod engine;
+pub mod serve;
+
 /// Where the folder keeps the tables' files, and what the load script names them by.
 const DATA_FOLDER: &str = "data";
 /// The manifest's name in the folder, and its schema's under schema/ at the repository's root.
@@ -72,8 +75,50 @@ pub struct Manifest {
 pub struct Engine {
     pub package: String,
     pub version: String,
-    /// The ES module to import, as the CDN serves the package bundled.
+    /// The ES module to import: its address as the CDN serves the package bundled, or, where the folder
+    /// holds the engine (`local`), its path in the folder.
     pub module: String,
+    /// Where the folder holds the engine's files (`tad view build --engine local`), paths relative to it.
+    /// Absent, the page takes the bundles from the CDN, and the json extension from DuckDB's repository.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub local: Option<engine::Local>,
+}
+
+/// Where the page's engine comes from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EngineSource {
+    /// jsDelivr's DuckDB-Wasm, and the json extension from extensions.duckdb.org: nothing is kept in the
+    /// folder (about 7 MB for a reader the first time).
+    Cdn,
+    /// The engine installed at this folder (see [`engine::install`]), copied into the one built.
+    Local(PathBuf),
+}
+
+/// What `--engine` names: parsed once, at the edge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum EngineChoice {
+    #[default]
+    Cdn,
+    Local,
+}
+
+impl EngineChoice {
+    /// The choice the person made (`cdn`, `local`, or none: the CDN).
+    pub fn parse(given: Option<&str>) -> Result<EngineChoice> {
+        match given {
+            None | Some("" | "cdn") => Ok(EngineChoice::Cdn),
+            Some("local") => Ok(EngineChoice::Local),
+            Some(other) => bail!("--engine is cdn or local, not {other}"),
+        }
+    }
+
+    /// The source it names: `local` installs the engine in tad's own folder where it is not there yet.
+    pub fn source(self, tad_home: Option<&Path>) -> Result<EngineSource> {
+        match self {
+            EngineChoice::Cdn => Ok(EngineSource::Cdn),
+            EngineChoice::Local => Ok(EngineSource::Local(engine::install(tad_home)?)),
+        }
+    }
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -184,7 +229,12 @@ fn rows_in(file: &Path) -> usize {
 
 /// The manifest of the base declared by `d`, whose files are in `data` and whose named statements are
 /// beside `tables`, the declaration's own file.
-pub fn manifest(tables: &Path, data: &Path, d: &Declaration) -> Result<Manifest> {
+pub fn manifest(
+    tables: &Path,
+    data: &Path,
+    d: &Declaration,
+    engine: &EngineSource,
+) -> Result<Manifest> {
     let mut views: Vec<TableView> = d
         .tables
         .iter()
@@ -222,9 +272,13 @@ pub fn manifest(tables: &Path, data: &Path, d: &Declaration) -> Result<Manifest>
         engine: Engine {
             package: "@duckdb/duckdb-wasm".into(),
             version: DUCKDB_WASM_VERSION.into(),
-            module: format!(
-                "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@{DUCKDB_WASM_VERSION}/+esm"
-            ),
+            module: match engine {
+                EngineSource::Cdn => format!(
+                    "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@{DUCKDB_WASM_VERSION}/+esm"
+                ),
+                EngineSource::Local(_) => engine::module(),
+            },
+            local: matches!(engine, EngineSource::Local(_)).then(engine::local),
         },
         load: load_script(data, Path::new(DATA_FOLDER), d),
         read_only: READ_ONLY_SQL.to_string(),
@@ -356,56 +410,146 @@ fn left_by_the_last_build(out: &Path) -> Vec<String> {
         .collect()
 }
 
-/// Makes `out` the viewer of the base: its tables' files as they are, the manifest, the page. Run again
-/// with nothing changed it writes nothing. Files of other kinds in `out` are left alone; a table file the
-/// last build left there and the declaration no longer names is removed - only those its manifest listed.
-/// A folder that is the base's own is refused before anything is written.
+/// Whether an earlier build left its own copy of the engine in `out`: its manifest says the folder holds it.
+fn engine_left_by_the_last_build(out: &Path) -> bool {
+    std::fs::read(out.join(MANIFEST_FILE))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .is_some_and(|m| m["engine"].get("local").is_some())
+}
+
+/// Removes from `relative` (a folder of `out`, and the folders in it) every file not in `keep`, and the
+/// folders that leave empty - links are removed as files, never followed; the files removed.
+fn clear(out: &Path, relative: &str, keep: &[String], removed: &mut Vec<String>) {
+    let Ok(entries) = std::fs::read_dir(out.join(relative)) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let here = format!("{relative}/{}", entry.file_name().to_string_lossy());
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        if kind.is_dir() {
+            clear(out, &here, keep, removed);
+        } else if !keep.contains(&here) && std::fs::remove_file(out.join(&here)).is_ok() {
+            removed.push(here);
+        }
+    }
+    let _ = std::fs::remove_dir(out.join(relative)); // only where it is empty
+}
+
+/// Where the last build kept the engine (its manifest says so), the engine's folder is the build's own:
+/// whatever is in it and is not a file of the engine now - the files of an older pin, or all of them where
+/// the engine is no longer kept - is removed. Under `engine/` only; a link in its place is left alone.
+fn clear_engine_folder(out: &Path, keep: &[String]) -> Vec<String> {
+    let mut removed = Vec::new();
+    let is_a_folder = std::fs::symlink_metadata(out.join(engine::FOLDER)).is_ok_and(|m| m.is_dir());
+    if is_a_folder {
+        clear(out, engine::FOLDER, keep, &mut removed);
+    }
+    removed
+}
+
+/// Makes `out` the viewer of the base: its tables' files as they are, the manifest, the page - and with
+/// `engine` local, the engine's own files, each held to its pin before anything is written. Run again with
+/// nothing changed it writes nothing. Files of other kinds in `out` are left alone; a table file the last
+/// build left there and the declaration no longer names is removed - only those its manifest listed. So is
+/// whatever is left in `engine/` that this build does not keep, where the last one kept the engine there (an
+/// older pin's files; all of it, for a build that takes the CDN). A folder that is the base's own is refused
+/// before anything is written.
 pub fn build(
     tables: &Path,
     data: &Path,
     d: &Declaration,
     out: &Path,
     version: &str,
+    engine: &EngineSource,
 ) -> Result<Built> {
     refuse_the_bases_own_folders(tables, data, out)?;
-    let m = manifest(tables, data, d)?;
+    let m = manifest(tables, data, d, engine)?;
     let before = left_by_the_last_build(out);
-    let mut built = Built {
-        tables: m.tables.len(),
-        queries: m.queries.len(),
-        ..Built::default()
-    };
-    let mut put = |relative: String, bytes: &[u8]| -> Result<()> {
-        if write_if_changed(&out.join(&relative), bytes)? {
-            built.written.push(relative);
-        }
-        Ok(())
-    };
+    let had_engine = engine_left_by_the_last_build(out);
+    // everything to write is read, and the engine's files verified, before the first file is written: a
+    // build that fails leaves the folder as it was
+    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
     let mut kept = Vec::new();
     for t in d.tables.keys() {
         let file = data.join(format!("{t}.json"));
         if file.is_file() {
             let relative = table_file(t);
-            put(
+            files.push((
                 relative.clone(),
-                &std::fs::read(&file).with_context(|| format!("reading {}", file.display()))?,
-            )?;
+                std::fs::read(&file).with_context(|| format!("reading {}", file.display()))?,
+            ));
             kept.push(relative);
         }
     }
-    put(
+    files.push((
         MANIFEST_FILE.to_string(),
-        manifest_text(&m, version)?.as_bytes(),
-    )?;
-    put("index.html".to_string(), INDEX_HTML.as_bytes())?;
-    put("view.js".to_string(), VIEW_JS.as_bytes())?;
+        manifest_text(&m, version)?.into_bytes(),
+    ));
+    files.push(("index.html".to_string(), INDEX_HTML.as_bytes().to_vec()));
+    files.push(("view.js".to_string(), VIEW_JS.as_bytes().to_vec()));
+    let mut engine_kept = Vec::new();
+    if let EngineSource::Local(installed) = engine {
+        for (relative, bytes) in engine::files(installed)? {
+            engine_kept.push(relative.clone());
+            files.push((relative, bytes));
+        }
+    }
+    let mut built = Built {
+        tables: m.tables.len(),
+        queries: m.queries.len(),
+        ..Built::default()
+    };
+    for (relative, bytes) in files {
+        if write_if_changed(&out.join(&relative), &bytes)? {
+            built.written.push(relative);
+        }
+    }
     for relative in before.into_iter().filter(|f| !kept.contains(f)) {
         if std::fs::remove_file(out.join(&relative)).is_ok() {
             built.removed.push(relative);
         }
     }
+    if had_engine {
+        built.removed.extend(clear_engine_folder(out, &engine_kept));
+    }
     built.removed.sort();
     Ok(built)
+}
+
+/// Where `tad view serve` builds the base when it is given no folder: one folder for each base, named by
+/// the SHA-256 of where the base is, in a folder of tad's own under the user's TAD_HOME, which only the user
+/// can enter - never in a place others write, where they could read the data or swap the page. Built again in
+/// place by each run (which writes only what changed), so that runs leave one folder behind, not one each.
+pub fn scratch_folder(tables: &Path, tad_home: Option<&Path>) -> Result<PathBuf> {
+    use sha2::{Digest, Sha256};
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+    let base = resolved(&statements::root_of(tables))?;
+    let key = crate::sql::hex(Sha256::digest(base.as_os_str().as_bytes()).as_slice());
+    let own = crate::sql::home(tad_home);
+    std::fs::create_dir_all(&own).with_context(|| format!("making {}", own.display()))?;
+    let folder = own.join("view");
+    match std::fs::DirBuilder::new().mode(0o700).create(&folder) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(e) => return Err(e).with_context(|| format!("making {}", folder.display())),
+    }
+    // the folder is the user's own - a folder, not a link, owned by whoever runs this - and theirs alone
+    let seen = std::fs::symlink_metadata(&folder)?;
+    let me = std::fs::metadata("/proc/self")?.uid();
+    if !seen.is_dir() || seen.uid() != me {
+        bail!(
+            "{} is not a folder of yours: tad view serve will not build in it",
+            folder.display()
+        );
+    }
+    if seen.permissions().mode() & 0o077 != 0 {
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(folder.join(&key[..16]))
 }
 
 #[cfg(test)]
@@ -451,6 +595,7 @@ fields = [{ name = "id", type = "string", required = true }]
             &dir.join("tables.toml"),
             &dir.join("data"),
             &declared(TABLES),
+            &EngineSource::Cdn,
         )
         .unwrap();
         let order: Vec<(&str, usize)> =
@@ -490,6 +635,7 @@ fields = [{ name = "id", type = "string", required = true }]
             &d,
             &out,
             "0.0.0",
+            &EngineSource::Cdn,
         )
         .unwrap();
         assert_eq!(
@@ -502,6 +648,7 @@ fields = [{ name = "id", type = "string", required = true }]
             &d,
             &out,
             "0.0.0",
+            &EngineSource::Cdn,
         )
         .unwrap();
         assert!(
@@ -517,6 +664,7 @@ fields = [{ name = "id", type = "string", required = true }]
             &d,
             &out,
             "0.0.0",
+            &EngineSource::Cdn,
         )
         .unwrap();
         assert!(out.join("data/zebras.json").is_file());
@@ -529,10 +677,141 @@ fields = [{ name = "id", type = "string", required = true }]
             &fewer,
             &out,
             "0.0.0",
+            &EngineSource::Cdn,
         )
         .unwrap();
         assert_eq!(third.removed, ["data/zebras.json"]);
         assert!(out.join("data/other.json").is_file() && out.join("data/README.md").is_file());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// `--engine local` puts the engine's own files in the folder and the manifest says where; run again it
+    /// writes nothing; a build that takes the CDN again removes them and the folders they leave empty - and
+    /// nothing else of the folder.
+    #[test]
+    fn a_build_with_the_engine_local_keeps_its_files_in_the_folder_and_removes_them_when_it_does_not(
+    ) {
+        let dir = folder("local");
+        let out = dir.join("out");
+        std::fs::write(dir.join("data/items.json"), "{\"id\":\"a\"}\n").unwrap();
+        // the pinned engine itself, as tad view build --engine local installs it (downloaded once, as the
+        // tests that ask tad q need tad engine)
+        let home = std::env::var_os("TAD_HOME").map(PathBuf::from);
+        let local = EngineChoice::Local.source(home.as_deref()).unwrap();
+        let d = declared(TABLES);
+        let (tables, data) = (dir.join("tables.toml"), dir.join("data"));
+        let first = build(&tables, &data, &d, &out, "0.0.0", &local).unwrap();
+        assert!(
+            first.written.contains(&"engine/duckdb.js".to_string()),
+            "{first:?}"
+        );
+        let module = std::fs::read_to_string(out.join("engine/duckdb.js")).unwrap();
+        assert!(
+            module.contains("\"./apache-arrow.js\"") && !module.contains("\"/npm/"),
+            "its imports are the files beside it"
+        );
+        let m: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(out.join("tad-view.json")).unwrap()).unwrap();
+        assert_eq!(m["engine"]["module"], "engine/duckdb.js");
+        assert_eq!(m["engine"]["local"]["eh"]["wasm"], "engine/duckdb-eh.wasm");
+        assert_eq!(m["engine"]["local"]["extensions"], "engine/extensions");
+        let again = build(&tables, &data, &d, &out, "0.0.0", &local).unwrap();
+        assert!(
+            again.written.is_empty() && again.removed.is_empty(),
+            "{again:?}"
+        );
+
+        // an older pin's files are not this build's: where the last build kept the engine in engine/, what
+        // is there and is not the engine now goes - under engine/ only
+        std::fs::create_dir_all(out.join("engine/extensions/v1.0.0/wasm_eh")).unwrap();
+        std::fs::write(
+            out.join("engine/extensions/v1.0.0/wasm_eh/json.duckdb_extension.wasm"),
+            "old",
+        )
+        .unwrap();
+        std::fs::write(out.join("engine/duckdb-old.wasm"), "old").unwrap();
+        std::fs::write(out.join("elsewhere.txt"), "kept").unwrap();
+        let newer = build(&tables, &data, &d, &out, "0.0.0", &local).unwrap();
+        assert_eq!(
+            newer.removed,
+            [
+                "engine/duckdb-old.wasm",
+                "engine/extensions/v1.0.0/wasm_eh/json.duckdb_extension.wasm"
+            ],
+            "{newer:?}"
+        );
+        assert!(!out.join("engine/extensions/v1.0.0").exists());
+        assert!(newer.written.is_empty(), "{newer:?}");
+        assert!(out.join("elsewhere.txt").is_file());
+
+        let cdn = build(&tables, &data, &d, &out, "0.0.0", &EngineSource::Cdn).unwrap();
+        assert_eq!(cdn.removed.len(), engine::paths().len(), "{cdn:?}");
+        assert!(!out.join("engine").exists(), "an empty folder is left");
+        assert!(out.join("elsewhere.txt").is_file() && out.join("data/items.json").is_file());
+        let m: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(out.join("tad-view.json")).unwrap()).unwrap();
+        assert!(m["engine"]["module"]
+            .as_str()
+            .unwrap()
+            .starts_with("https://cdn.jsdelivr.net/"));
+        assert!(m["engine"].get("local").is_none());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A build whose engine is not the one pinned fails before it writes anything: no half folder.
+    #[test]
+    fn a_build_whose_engine_is_not_the_one_pinned_writes_nothing() {
+        let dir = folder("bad-engine");
+        std::fs::write(dir.join("data/items.json"), "{\"id\":\"a\"}\n").unwrap();
+        let installed = dir.join("installed");
+        for relative in engine::paths() {
+            let file = installed.join(relative.strip_prefix("engine/").unwrap());
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, "not the engine").unwrap();
+        }
+        let out = dir.join("out");
+        let e = build(
+            &dir.join("tables.toml"),
+            &dir.join("data"),
+            &declared(TABLES),
+            &out,
+            "0.0.0",
+            &EngineSource::Local(installed),
+        )
+        .unwrap_err();
+        assert!(format!("{e}").contains("not the file pinned"), "{e}");
+        assert!(!out.exists(), "a folder was begun");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// The folder serve builds in is the user's: under their TAD_HOME, theirs alone (0700, tightened where
+    /// it was not), a folder and not a link, named by a hash of where the base is that does not change.
+    #[test]
+    fn the_scratch_folder_is_the_users_own_and_named_by_where_the_base_is() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = folder("scratch");
+        let home = dir.join("home");
+        let (one, other) = (dir.join("tables.toml"), dir.join("data/tables.toml"));
+        let at = scratch_folder(&one, Some(&home)).unwrap();
+        assert_eq!(at.parent().unwrap(), home.join("view"));
+        let name = at.file_name().unwrap().to_str().unwrap();
+        assert!(
+            name.len() == 16 && name.bytes().all(|b| b.is_ascii_hexdigit()),
+            "{name}"
+        );
+        assert_eq!(scratch_folder(&one, Some(&home)).unwrap(), at);
+        assert_ne!(scratch_folder(&other, Some(&home)).unwrap(), at);
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&home.join("view")), 0o700);
+        std::fs::set_permissions(home.join("view"), std::fs::Permissions::from_mode(0o755))
+            .unwrap();
+        scratch_folder(&one, Some(&home)).unwrap();
+        assert_eq!(mode(&home.join("view")), 0o700);
+        // a link where the folder should be is not one
+        std::fs::remove_dir(home.join("view")).unwrap();
+        std::os::unix::fs::symlink(&dir, home.join("view")).unwrap();
+        let e = scratch_folder(&one, Some(&home)).unwrap_err();
+        assert!(format!("{e}").contains("not a folder of yours"), "{e}");
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -571,7 +850,7 @@ fields = [{ name = "id", type = "string", required = true }]
                 data.clone(),
             ),
         ] {
-            let e = build(&tables, &data_given, &d, &out, "0.0.0").unwrap_err();
+            let e = build(&tables, &data_given, &d, &out, "0.0.0", &EngineSource::Cdn).unwrap_err();
             assert!(format!("{e}").contains("base"), "{what}: {e}");
         }
         // nothing was written, nothing removed

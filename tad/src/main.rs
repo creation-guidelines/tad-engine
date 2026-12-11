@@ -286,15 +286,62 @@ fn run() -> Result<()> {
             );
         }
         Command::View => {
-            let out = PathBuf::from(get(&Contract::OUT).context("view build needs a DIR")?);
-            let built = tad::view::build(
-                &tables,
-                &data,
-                &declaration(&tables)?,
-                &out,
-                env!("CARGO_PKG_VERSION"),
-            )?;
-            println!("{}", built.said(&out));
+            let folder = get(&Contract::OUT).map(PathBuf::from);
+            let engine = get(&Contract::VIEW_ENGINE);
+            let listen = get(&Contract::LISTEN);
+            let choice = tad::view::EngineChoice::parse(engine.as_deref())?;
+            let source = || choice.source(tad_home.as_deref());
+            let build_in = |out: &Path| -> Result<String> {
+                let built = tad::view::build(
+                    &tables,
+                    &data,
+                    &declaration(&tables)?,
+                    out,
+                    env!("CARGO_PKG_VERSION"),
+                    &source()?,
+                )?;
+                Ok(built.said(out))
+            };
+            match get(&Contract::VIEW_ACTION).as_deref() {
+                Some("build") => {
+                    if listen.is_some() {
+                        bail!("--listen is for view serve");
+                    }
+                    println!("{}", build_in(&folder.context("view build needs a DIR")?)?);
+                }
+                Some("serve") => {
+                    let shown = match folder {
+                        Some(dir) if engine.is_some() => bail!(
+                            "--engine is for the folder serve builds: give no DIR for it, or build {} with view build --engine",
+                            dir.display()
+                        ),
+                        Some(dir) => dir,
+                        None => {
+                            let scratch = tad::view::scratch_folder(&tables, tad_home.as_deref())?;
+                            // what the build says is for the person, on stderr: stdout is the address alone
+                            eprintln!("{}", build_in(&scratch)?);
+                            scratch
+                        }
+                    };
+                    let server = tad::view::serve::Server::bind(
+                        &shown,
+                        listen
+                            .as_deref()
+                            .unwrap_or(tad::view::serve::DEFAULT_LISTEN),
+                    )?;
+                    println!("{}", server.url()?);
+                    if !server.is_loopback() {
+                        eprintln!(
+                            "warning: {} is not this machine's own address: whoever can reach it can read {}",
+                            server.url()?,
+                            shown.display()
+                        );
+                    }
+                    eprintln!("serving {} (Ctrl+C stops)", shown.display());
+                    server.run()?;
+                }
+                _ => bail!("view build DIR, or view serve [DIR]"),
+            }
         }
         Command::Engine => {
             let path = tad::sql::install_engine(tad_home.as_deref())?;
