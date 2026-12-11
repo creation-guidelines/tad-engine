@@ -9,18 +9,15 @@ server to run, no schema migration to learn - one small program, and the data op
 read and diff (one JSON object per line, one file per table, so a change to one row is a one-line diff),
 **text** you can reshape with jq and Miller, and **SQL** with joins (DuckDB), every change brought back to
 the same canonical files. That is tad's whole concern: what is done with the data - pages, the observatory, anything else -
-belongs to the tools that use it (rendering still lives here until it moves to a tool of its own:
-`2026-11-12-tad-is-text-as-data`). Why, and what was weighed: the research `why-tad-exists` in this repository's data. Each repository
+belongs to the tools that use it (`2026-11-12-tad-is-text-as-data`). Why, and what was weighed: the research `why-tad-exists` in this repository's data. Each repository
 declares its tables as data in `tables.toml`, and tad checks every row against it, keeps the files
-in one canonical form, edits a row only when the result still checks out, and renders the data
-into documents.
+in one canonical form, and edits a row only when the result still checks out.
 
 ```
 tad init DIR                   # start a bare database: tables.toml, data/, tad pinned to this release, the check CI runs
 tad check                      # every row, and every rule across tables
 tad canon                      # rewrite data/ in canonical form (only when it checks out)
 tad set TABLE --key ID --set field=value ...   # add or update one row, checked; nothing kept that breaks a rule
-tad render [--format md,rst]   # data/ -> docs/: one page per table, Markdown and/or reStructuredText
 tad sql "SELECT ..." [--file F]   # ask the data in SQL (DuckDB): a query changes nothing; a change is kept only if every rule holds
 tad query NAME --PARAM V ...    # (tad q) run queries/NAME.sql: a named query; it reads, and changes nothing
 tad record NAME --PARAM V ...   # (tad r) run records/NAME.sql: a named record; kept only if every rule holds
@@ -37,9 +34,7 @@ tad declare --from-sql schema.sql   # translate a DuckDB schema into a declarati
 `tad init DIR` (`.` for here) starts a bare database and nothing of a domain: `tables.toml` with no table
 yet, `data/`, `bin/install-tad.sh` pinning the release of tad that started it (the download checked
 against the release's checksums), `.github/workflows/tad.yml` - the check CI runs: every row and rule
-hold, the files are canonical and the pages what the data renders to - and the pages of the empty
-declaration, so that check holds from the first commit. Where any of these files is there already it
-writes nothing. A knowledge base - standing tables for decisions, research and work, the about link, the
+hold and the files are canonical. Where any of these files is there already it writes nothing. A knowledge base - standing tables for decisions, research and work, the about link, the
 named queries an agent answers by - is grown on top of it by
 [ideal-knowledge-base](https://github.com/grenudi/ideal-knowledge-base), which pins tad as tad's own
 consumers do. This took the place of text-as-data-template's scaffold (decision `2026-11-17-tad-init`).
@@ -97,35 +92,14 @@ projects extend) and name the field a new row is dated by (`dated`, filled with 
 `references` (a field names a row of other tables), `appears_in` (every row is cited somewhere) and
 `no_mirror` (a symmetric relation is not recorded both ways). A row is named by the table's key when that is one field, else by `id`.
 
-## Rendering
+## The web viewer's title
 
-One page per table, one section per row; shapes are found from the data, not from names: a relation
-table (`from_id`, `to_id`, `relation`) folds into the pages it connects; a sources table (`title`,
-`url`) and two-column citation tables become "Sources" and "Cited by"; a table with a `status` and two
-`<x>_id` columns is drawn as a grid; a table named `about` heads the index. Output is deterministic,
-so CI can require the documents to be exactly what the data renders to.
-
-A base whose pages nobody reads from git makes them on demand instead, by one key in the repository's
-root `tad.toml`:
+`tad view build` reads one presentation key from `tables.toml`, the viewer's title:
 
 ```toml
-pages = "on-demand"   # default "kept": rendered into the base's docs/ and committed
+[site]
+title = "My base"
 ```
-
-Then `tad render` writes nothing and says so, `tad render --docs DIR` makes the pages in DIR when they
-are wanted, `tad init` renders none, and `tad check` and `tad canon` are unchanged; the CI step `tad
-init` writes still holds, checking the data's canonical form (decision `2026-12-08-pages-on-demand-by-key`).
-
-## Presentation, declared as data
-
-With nothing declared, every table renders as above. A repository may declare in `tables.toml` how
-its pages read, so it never needs a renderer of its own: `[site]` gives the index a `title`, an
-`intro`, an `index` order (with `count = { field, open_unless }` for "N open of M"), and
-`relation_words` (each relation kind in words, from either end: `serves = ["Serves", "Served by"]`);
-`[pages.<table>]` gives a page an `intro`, a `group_by` field with ordered `groups` (and
-`skip_empty_groups`), an `order_by`, and what each row `show`s, in order - a `field` (or several
-`fields`, joined) as a plain paragraph or under a `label`, its `relations`, its `sources` - or a
-`list` layout instead of sections. The software-engineering canon renders this way.
 
 ## Using it
 
@@ -135,7 +109,7 @@ Releases are built by the [package conveyor](https://github.com/linux-package-di
 for x86_64 and aarch64: tarballs, `.deb` and `.rpm`, with checksums and signed provenance.
 
 A pinned version is kept current by `bin/update-pins.sh`, run weekly on the lab machine: for each repository listed in
-`consumers` it moves the pin, re-renders, and lands the change only if that repository's CI passes. It does so in a
+`consumers` it moves the pin, re-canonicalizes, and lands the change only if that repository's CI passes. It does so in a
 worktree of its own (`build/tad-VERSION` under `${AGENT_WORKTREES:-~/.local/share/agent-worktrees}/REPO/`), removed
 when it is done: a repository's shared clone under `~/Projects` is only fetched, never switched.
 

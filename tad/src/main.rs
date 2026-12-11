@@ -247,7 +247,7 @@ fn run() -> Result<()> {
             if let Some(line) = tad::base::declare_for_init(&dir)? {
                 println!("{line}");
             }
-            println!("next: declare its tables in tables.toml; after each change tad canon && tad render; commit it all");
+            println!("next: declare its tables in tables.toml; after each change tad canon; commit it all");
         }
         Command::Declare => {
             let from = get(&Contract::FROM_SQL).context("declare needs --from-sql FILE")?;
@@ -282,35 +282,6 @@ fn run() -> Result<()> {
                 } else {
                     format!("canonical now: {}", changed.join(", "))
                 }
-            );
-        }
-        Command::Render => {
-            let names = format
-                .or_else(|| get(&Contract::DOCS_FORMAT))
-                .unwrap_or_else(|| "md".into());
-            let mut list: Vec<String> = Vec::new();
-            for n in names.split(',').map(str::trim).filter(|n| !n.is_empty()) {
-                if !list.iter().any(|x| x == n) {
-                    list.push(n.to_string());
-                }
-            }
-            let docs = match get(&Contract::DOCS) {
-                Some(dir) => PathBuf::from(dir),
-                // with --tables given tad looks for nothing, tad.toml included: the pages are kept
-                None if tables_given.is_none()
-                    && tad::base::pages(Path::new("."))? == tad::base::Pages::OnDemand =>
-                {
-                    println!(
-                        "the pages are made on demand (tad.toml: pages = \"on-demand\"): nothing written; \
-                         tad render --docs DIR makes them in DIR"
-                    );
-                    return Ok(());
-                }
-                None => base.join("docs"),
-            };
-            println!(
-                "{}",
-                tad::render::render(&data, &declaration(&tables)?, &docs, &list)?
             );
         }
         Command::View => {

@@ -1,4 +1,0 @@
-{"feature_id":"boot","platform_id":"phone","status":"works","note":null}
-{"feature_id":"boot","platform_id":"tablet","status":"partial","note":"slow"}
-{"feature_id":"wifi","platform_id":"phone","status":"broken","note":"firmware missing"}
-{"feature_id":"gps","platform_id":"tablet","status":"not-applicable","note":null}

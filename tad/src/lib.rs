@@ -13,7 +13,6 @@ use std::path::Path;
 
 pub mod base;
 pub mod init;
-pub mod render;
 pub mod sql;
 pub mod statements;
 pub mod view;
@@ -125,12 +124,17 @@ pub struct Declaration {
     pub tables: BTreeMap<String, Table>,
     #[serde(default, skip_serializing_if = "Rules::is_empty")]
     pub rules: Rules,
-    /// How the index reads, and the words for relations (optional; see render).
+    /// How the base presents itself on the web (optional; see view).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub site: Option<render::SitePresentation>,
-    /// How each page reads (optional; a page not named renders as every page does).
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub pages: BTreeMap<String, render::Page>,
+    pub site: Option<Site>,
+}
+
+/// How the base presents itself on the web: what `tad view build` reads.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default, JsonSchema)]
+pub struct Site {
+    /// The viewer's title.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
 }
 
 fn rows_of(dir: &Path, table: &str) -> Vec<serde_json::Map<String, Value>> {

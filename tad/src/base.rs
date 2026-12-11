@@ -6,9 +6,7 @@
 //!
 //! The key is tad's own, in tad's own file: tad is a general tool and couples to no layer built on it.
 //! The folder's name is free; it must be inside the repository, else tad refuses.
-//!
-//! The same file says where the base's table pages live: `pages = "on-demand"` keeps none in the base
-//! (decision 2026-12-08-pages-on-demand-by-key); the default, `"kept"`, renders them into its `docs/`.
+
 use anyhow::{bail, Context, Result};
 use serde::Deserialize;
 use std::path::{Component, Path, PathBuf};
@@ -24,21 +22,6 @@ pub const TAD_TOML_SCHEMA_FILE: &str = "tad.schema.json";
 struct TadToml {
     /// The folder the base lives in, relative to the repository's root (default: the root).
     base: Option<String>,
-    /// Whether the table pages are kept in the base or made on demand (default: kept).
-    #[serde(default)]
-    pages: Pages,
-}
-
-/// Where a base's table pages live (decision 2026-12-08-pages-on-demand-by-key): `tad.toml`'s
-/// `pages = "kept" | "on-demand"`.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum Pages {
-    /// Rendered into the base's `docs/` and committed with the data; CI holds them to the data.
-    #[default]
-    Kept,
-    /// Not kept: `tad render` writes nothing, `tad render --docs DIR` makes them in DIR when asked.
-    OnDemand,
 }
 
 /// `tad.toml` at `root`, or `None` where there is none.
@@ -52,16 +35,6 @@ fn read(root: &Path) -> Result<Option<TadToml>> {
     toml::from_str(&text)
         .map(Some)
         .with_context(|| format!("reading {}", file.display()))
-}
-
-/// Where the pages of a base in `dir` live, as `tad.toml` at its repository's root says (kept, where
-/// there is no repository or no `tad.toml`). `dir` need not exist yet: the repository is looked for from
-/// the nearest folder of it that does, its real path, so that a `..` or a link leads where it truly goes.
-pub fn pages(dir: &Path) -> Result<Pages> {
-    let Some(root) = repository_root(&real_path(dir)?) else {
-        return Ok(Pages::Kept);
-    };
-    Ok(read(&root)?.map(|t| t.pages).unwrap_or_default())
 }
 
 /// Where `dir` truly is, though it need not exist yet: the real path of the nearest folder of it that

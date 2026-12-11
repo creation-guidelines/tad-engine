@@ -1,3 +1,0 @@
-{"id":"x","name":"X","kind":"b","body":"Body of x.","who":"Ada","year":1843,"status":"open"}
-{"id":"y","name":"Y","kind":"a","body":"Body of y.","who":null,"year":null,"status":"done"}
-{"id":"z","name":"Z","kind":"a","body":"Body of *z*.","who":"Grace","year":1952,"status":"open"}

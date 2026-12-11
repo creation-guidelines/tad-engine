@@ -4,21 +4,14 @@
   "description": "A repository's tables, declared as data.",
   "type": "object",
   "properties": {
-    "pages": {
-      "description": "How each page reads (optional; a page not named renders as every page does).",
-      "type": "object",
-      "additionalProperties": {
-        "$ref": "#/definitions/Page"
-      }
-    },
     "rules": {
       "$ref": "#/definitions/Rules"
     },
     "site": {
-      "description": "How the index reads, and the words for relations (optional; see render).",
+      "description": "How the base presents itself on the web (optional; see view).",
       "anyOf": [
         {
-          "$ref": "#/definitions/SitePresentation"
+          "$ref": "#/definitions/Site"
         },
         {
           "type": "null"
@@ -104,70 +97,6 @@
         "type"
       ]
     },
-    "Group": {
-      "type": "object",
-      "properties": {
-        "heading": {
-          "type": "string"
-        },
-        "value": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "value",
-        "heading"
-      ]
-    },
-    "IndexEntry": {
-      "type": "object",
-      "properties": {
-        "count": {
-          "description": "Count \"N open of M\": the rows whose field is not one of open_unless.",
-          "anyOf": [
-            {
-              "$ref": "#/definitions/OpenCount"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "page": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "page"
-      ]
-    },
-    "ListLayout": {
-      "description": "A list page: each row one line - a link, then fields after it, then who cites it.",
-      "type": "object",
-      "properties": {
-        "after": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "cited_by": {
-          "type": "boolean"
-        },
-        "link": {
-          "description": "[the field shown, the field linked to]",
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "maxItems": 2,
-          "minItems": 2
-        }
-      },
-      "required": [
-        "link"
-      ]
-    },
     "NoMirror": {
       "description": "In `table`, a relation of one of `kinds` is not also recorded the other way round.",
       "type": "object",
@@ -198,82 +127,6 @@
         "kind",
         "kinds"
       ]
-    },
-    "OpenCount": {
-      "type": "object",
-      "properties": {
-        "field": {
-          "type": "string"
-        },
-        "open_unless": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        }
-      },
-      "required": [
-        "field",
-        "open_unless"
-      ]
-    },
-    "Page": {
-      "description": "How one page reads.",
-      "type": "object",
-      "properties": {
-        "group_by": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "groups": {
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/Group"
-          }
-        },
-        "intro": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "list": {
-          "description": "A list instead of sections.",
-          "anyOf": [
-            {
-              "$ref": "#/definitions/ListLayout"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "order_by": {
-          "description": "Fields to order the rows by; rows that tie keep their order in the file.",
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "show": {
-          "description": "What each row shows, in order.",
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/Show"
-          }
-        },
-        "skip_empty_groups": {
-          "type": "boolean"
-        },
-        "title": {
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      }
     },
     "Reference": {
       "description": "`field` (\"table.field\") names a row of one of `to` (by its key when that is one field, else by id); an empty value names nothing and passes.",
@@ -324,67 +177,12 @@
         }
       }
     },
-    "Show": {
-      "description": "One thing a row shows: a field (or several, joined), as a plain paragraph or under a label; or the\nrow's relations; or its sources.",
+    "Site": {
+      "description": "How the base presents itself on the web: what `tad view build` reads.",
       "type": "object",
       "properties": {
-        "field": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "fields": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "label": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "relations": {
-          "type": "boolean"
-        },
-        "sources": {
-          "type": "boolean"
-        }
-      }
-    },
-    "SitePresentation": {
-      "description": "The index, and the words for relations.",
-      "type": "object",
-      "properties": {
-        "index": {
-          "description": "The pages on the index, in this order.",
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/IndexEntry"
-          }
-        },
-        "intro": {
-          "description": "Lines under the title, written one after another.",
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "relation_words": {
-          "description": "A relation kind -> [the words from its source, the words from its target].",
-          "type": "object",
-          "additionalProperties": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 2,
-            "minItems": 2
-          }
-        },
         "title": {
+          "description": "The viewer's title.",
           "type": [
             "string",
             "null"

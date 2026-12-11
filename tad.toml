@@ -1,4 +1,3 @@
 #:schema https://raw.githubusercontent.com/creation-guidelines/tad-engine/tad-v0.10.1/schema/tad.schema.json
-# tad's own records are a tad base in oco/ (tables.toml, data/, queries/); its pages are made only on demand.
+# tad's own records are a tad base in oco/ (tables.toml, data/, queries/).
 base = "oco"
-pages = "on-demand"

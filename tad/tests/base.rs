@@ -192,7 +192,7 @@ fn init_in_a_folder_puts_the_pin_and_the_workflow_at_the_root() {
     );
 
     // the workflow's steps, as it runs them: at the root, with no cd
-    for step in [&["check"][..], &["canon"], &["render"]] {
+    for step in [&["check"][..], &["canon"]] {
         let o = tad(&r, step);
         assert!(o.status.success(), "{step:?}: {}", said(&o));
     }
@@ -200,6 +200,20 @@ fn init_in_a_folder_puts_the_pin_and_the_workflow_at_the_root() {
     // init again: the files at the root count as there, and nothing is written
     let again = tad(&r, &["init", "knowledge-base"]);
     assert!(!again.status.success(), "{}", said(&again));
+    std::fs::remove_dir_all(&r).unwrap();
+}
+
+/// A tad.toml that does not read stops init before it writes anything (it was pages.rs's, kept when
+/// the pages went: decision 2026-12-11-tad-drops-render).
+#[test]
+fn init_under_a_tad_toml_that_does_not_read_writes_nothing() {
+    let r = repository("init-bad", "knowledge-base");
+    std::fs::write(r.join("tad.toml"), "base = 3\n").unwrap();
+    std::fs::remove_dir_all(r.join("knowledge-base")).unwrap();
+    let init = tad(&r, &["init", "knowledge-base"]);
+    assert!(!init.status.success(), "{}", said(&init));
+    assert!(!r.join("knowledge-base").exists(), "{}", said(&init));
+    assert!(!r.join("bin").exists(), "{}", said(&init));
     std::fs::remove_dir_all(&r).unwrap();
 }
 
