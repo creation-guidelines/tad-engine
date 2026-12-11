@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.15.0](https://github.com/creation-guidelines/tad-engine/compare/tad-v0.14.0...tad-v0.15.0) (2026-12-11)
+
+
+### Features
+
+* **view:** tad view build DIR writes the base as a static folder the browser asks with DuckDB-Wasm ([#139](https://github.com/creation-guidelines/tad-engine/issues/139)) ([085c04f](https://github.com/creation-guidelines/tad-engine/commit/085c04fc0ac10234f461e6497ede87bc47000f22))
+
+
+### Bug Fixes
+
+* an engine that ends before reading its script is heard, not a broken pipe ([#135](https://github.com/creation-guidelines/tad-engine/issues/135)) ([351838e](https://github.com/creation-guidelines/tad-engine/commit/351838e594b396d670681ae349bb5e7231cffce7))
+
 ## [0.14.0](https://github.com/creation-guidelines/tad-engine/compare/tad-v0.13.0...tad-v0.14.0) (2026-12-09)
 
 
