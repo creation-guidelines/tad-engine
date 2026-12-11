@@ -205,14 +205,35 @@ impl SqlEngine for DuckDb {
             .stderr(Stdio::piped())
             .spawn()
             .with_context(|| format!("starting {}", self.binary.display()))?;
-        child
+        let written = child
             .stdin
             .take()
             .context("the engine takes no script")?
-            .write_all(script.as_bytes())?;
+            .write_all(script.as_bytes());
+        // an engine that stopped before reading the whole script closed its stdin: what it said, and how
+        // it ended, is the answer - not the broken pipe tad met writing to it
+        let stopped_reading = match written {
+            Ok(()) => false,
+            Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => true,
+            Err(e) => return Err(e).context("writing the script to the engine"),
+        };
         let out = child.wait_with_output()?;
         if !out.status.success() {
-            bail!("{}", String::from_utf8_lossy(&out.stderr).trim());
+            let said = String::from_utf8_lossy(&out.stderr);
+            if said.trim().is_empty() {
+                bail!(
+                    "{} ended ({}) saying nothing",
+                    self.binary.display(),
+                    out.status
+                );
+            }
+            bail!("{}", said.trim());
+        }
+        if stopped_reading {
+            bail!(
+                "{} ended without reading the whole script",
+                self.binary.display()
+            );
         }
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     }
