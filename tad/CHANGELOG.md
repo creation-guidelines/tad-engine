@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.16.0](https://github.com/creation-guidelines/tad-engine/compare/tad-v0.15.0...tad-v0.16.0) (2026-12-11)
+
+
+### ⚠ BREAKING CHANGES
+
+* tad render is no longer a command. A base whose Makefile, CI or records run tad render or make render fails at its next pin move; its committed docs/ pages are no longer made.
+
+### Features
+
+* tad render and the pages setting are gone: tad is text as data, checked and asked in SQL ([#142](https://github.com/creation-guidelines/tad-engine/issues/142)) ([2ca215a](https://github.com/creation-guidelines/tad-engine/commit/2ca215aabf777f3596276ce59c4e79bc6066cebd))
+
 ## [0.15.0](https://github.com/creation-guidelines/tad-engine/compare/tad-v0.14.0...tad-v0.15.0) (2026-12-11)
 
 
