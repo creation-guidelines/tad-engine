@@ -1,5 +1,5 @@
 # This database holds, as tad (creation-guidelines/tad-engine) checks it: every row and every rule, the
-# files in canonical form. tad comes from its pinned release
+# files in canonical form, the .sql laid out by tad fmt. tad comes from its pinned release
 # (bin/install-tad.sh: the version there is the pin), its checksum checked.
 name: tad
 on:
@@ -19,6 +19,7 @@ jobs:
         run: tad check
       - name: canonical
         run: |
+          tad fmt
           tad canon
-          git add --intent-to-add . && git diff --exit-code --stat || {
-            echo "data/ is not what tad writes: run tad canon, and commit"; exit 1; }
+          git add --intent-to-add . && git diff HEAD --exit-code --stat || {
+            echo "data/ and the .sql are not what tad writes: run tad fmt and tad canon, and commit"; exit 1; }

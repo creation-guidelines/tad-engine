@@ -1,0 +1,88 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Style",
+  "description": "What tad writes as a folder's `.sql-formatter.json`: sql-formatter's options (version 15), those the\ndefault sets. The file may hold any other option sql-formatter takes; tad reads only the indentation.",
+  "type": "object",
+  "properties": {
+    "dataTypeCase": {
+      "$ref": "#/definitions/Case"
+    },
+    "expressionWidth": {
+      "description": "How long a parenthesised expression may be before each of its parts has a line of its own.",
+      "type": "integer",
+      "format": "uint",
+      "minimum": 0
+    },
+    "functionCase": {
+      "$ref": "#/definitions/Case"
+    },
+    "identifierCase": {
+      "$ref": "#/definitions/Case"
+    },
+    "keywordCase": {
+      "$ref": "#/definitions/Case"
+    },
+    "language": {
+      "description": "The SQL dialect.",
+      "type": "string"
+    },
+    "logicalOperatorNewline": {
+      "$ref": "#/definitions/Newline"
+    },
+    "paramTypes": {
+      "$ref": "#/definitions/ParamTypes"
+    },
+    "tabWidth": {
+      "description": "Spaces in one level of indentation.",
+      "type": "integer",
+      "format": "uint",
+      "minimum": 0
+    }
+  },
+  "required": [
+    "language",
+    "keywordCase",
+    "functionCase",
+    "dataTypeCase",
+    "identifierCase",
+    "tabWidth",
+    "expressionWidth",
+    "logicalOperatorNewline",
+    "paramTypes"
+  ],
+  "definitions": {
+    "Case": {
+      "description": "How a kind of word is cased: `preserve` keeps what was written.",
+      "type": "string",
+      "enum": [
+        "preserve",
+        "upper",
+        "lower"
+      ]
+    },
+    "Newline": {
+      "description": "Where a logical operator (AND, OR) goes when a condition is broken over lines.",
+      "type": "string",
+      "enum": [
+        "before",
+        "after"
+      ]
+    },
+    "ParamTypes": {
+      "description": "The `$name` parameters of a named statement, as sql-formatter is told to read them.",
+      "type": "object",
+      "properties": {
+        "named": {
+          "description": "The prefixes of named parameters.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "named"
+      ]
+    }
+  }
+}

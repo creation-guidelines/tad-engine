@@ -22,6 +22,7 @@ tad sql "SELECT ..." [--file F]   # ask the data in SQL (DuckDB): a query change
 tad query NAME --PARAM V ...    # (tad q) run queries/NAME.sql: a named query; it reads, and changes nothing
 tad record NAME --PARAM V ...   # (tad r) run records/NAME.sql: a named record; kept only if every rule holds
                                 # sql, q, r: rows as a box at a terminal, as csv through a pipe (--format box|csv|json|line|... to choose); `changed: TABLE` on stderr
+tad fmt                        # lay out the base's .sql canonically (sql-formatter, style in .sql-formatter.json); never refuses
 tad statements [queries|records]   # the named statements this place keeps, with their parameters
 tad view build DIR             # the base as a static folder any web server serves: its tables as they are, a manifest, a page that asks them with DuckDB-Wasm in the reader's browser (tables, rows, links, named queries, read-only SQL)
 tad completions bash|zsh|fish|nushell; tad man   # derived from the command line's contract (argenv)
@@ -80,6 +81,21 @@ VALUES ($date || '-' || $project, $project, $date, $decision, $rejected);
 and a string can never close its quotes - and never inside quoted text or a comment. A new statement is
 a file in the same change as the work that needs it: tad is not released for it. The shell completions
 ask tad for the names as they complete them (`tad statements queries`), so they are always the place's own.
+
+## Laying out the statements
+
+`tad fmt` lays out every `.sql` in the base's `queries/` and `records/` the same way, by
+[sql-formatter](https://github.com/sql-formatter-org/sql-formatter) (dialect DuckDB): each clause on its own
+line, one argument a line in a long call, `AND`/`OR` leading, `||` chains one operand a line with the operator
+leading; keywords, names and the leading `--` header are kept as written. It runs sql-formatter as a pinned
+binary tad installs for itself on first use (checked by fingerprint, like DuckDB; `TAD_SQL_FORMATTER` names
+another), writes a file back only where it changed, and says each one on stderr (`laid out: queries/next.sql`).
+
+The style is a file in each folder, `.sql-formatter.json` (sql-formatter's own options). Where a folder has none,
+`tad fmt` writes the default and adds it to git; one that is there is read as it is, so a base fine-tunes its
+layout there. It never refuses: a file the formatter cannot parse, one whose header comment would change, a
+formatter that cannot be installed, a git that will not add - each is said, the file left as it is, and the exit is 0.
+A CI step that runs `tad fmt` and then checks `git diff` catches what was not committed (`tad init` writes one).
 
 ## The declaration
 

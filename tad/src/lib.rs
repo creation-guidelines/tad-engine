@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
 pub mod base;
+pub mod fmt;
 pub mod init;
 pub mod sql;
 pub mod statements;

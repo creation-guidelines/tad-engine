@@ -13,6 +13,7 @@ pub enum Command {
     Sql,
     Query,
     Record,
+    Fmt,
     Init,
     Statements,
     View,
@@ -31,6 +32,7 @@ impl Command {
         Command::Sql,
         Command::Query,
         Command::Record,
+        Command::Fmt,
         Command::Statements,
         Command::View,
         Command::Engine,
@@ -49,6 +51,7 @@ impl Command {
             Command::Sql => "sql",
             Command::Query => "query",
             Command::Record => "record",
+            Command::Fmt => "fmt",
             Command::Statements => "statements",
             Command::View => "view",
             Command::Engine => "engine",
@@ -68,6 +71,7 @@ impl Command {
             Command::Sql => "Ask the data in SQL (DuckDB): a query changes nothing; a change is kept only if every rule still holds",
             Command::Query => "Run a named query, queries/NAME.sql: query NAME --PARAM VALUE ... (short: q); it reads and changes nothing",
             Command::Record => "Run a named record, records/NAME.sql: record NAME --PARAM VALUE ... (short: r); what it writes is kept only if every rule holds",
+            Command::Fmt => "Lay out the base's .sql files (queries/ and records/) canonically with a pinned sql-formatter, under the style file .sql-formatter.json in each folder (written where there is none); it never refuses: what it cannot lay out it says and leaves as it is",
             Command::Statements => "The named statements this place keeps, with their parameters; statements queries|records prints their names alone",
             Command::View => "View the base on the web: view build DIR writes a static folder - its tables as they are, a manifest, a page - that any static host serves and the reader's browser asks with DuckDB-Wasm (tables, rows, links, named queries, free SQL; read-only)",
             Command::Engine => "Install the SQL engine tad uses: DuckDB's pinned binary, checked by fingerprint",
@@ -99,7 +103,7 @@ contract! {
         key:         "tables",
         ty:          Type::Path,
         default:     Some(String::new()),
-        subcommands: &[Command::Check, Command::Canon, Command::Set, Command::Sql, Command::Query, Command::Record, Command::Statements, Command::View],
+        subcommands: &[Command::Check, Command::Canon, Command::Set, Command::Sql, Command::Query, Command::Record, Command::Fmt, Command::Statements, Command::View],
         arg:         Some(Arg { value_name: "FILE", ..Arg::long("tables") }),
         summary:     "The declaration (default: tables.toml in the base - the nearest folder up holding one, else the folder tad.toml at the repository root names as base); named statements are kept beside it",
         ..Input::EMPTY
@@ -140,9 +144,19 @@ contract! {
     TAD_HOME: String, Command = Input {
         key:         "tad_home",
         ty:          Type::Path,
-        subcommands: &[Command::Engine, Command::Sql, Command::Query, Command::Record],
+        subcommands: &[Command::Engine, Command::Sql, Command::Query, Command::Record, Command::Fmt],
         env:         Some(Env::new("TAD_HOME")),
-        summary:     "Where tad keeps what it installs for itself, its DuckDB (default: $XDG_DATA_HOME/tad, else ~/.local/share/tad)",
+        summary:     "Where tad keeps what it installs for itself, its DuckDB and its sql-formatter (default: $XDG_DATA_HOME/tad, else ~/.local/share/tad)",
+        ..Input::EMPTY
+    };
+
+    /// The sql-formatter to use.
+    TAD_SQL_FORMATTER: String, Command = Input {
+        key:         "tad_sql_formatter",
+        ty:          Type::Path,
+        subcommands: &[Command::Fmt],
+        env:         Some(Env::new("TAD_SQL_FORMATTER")),
+        summary:     "The sql-formatter binary tad fmt runs (default: tad's own, installed on first use from this repository's release, checked by fingerprint)",
         ..Input::EMPTY
     };
 

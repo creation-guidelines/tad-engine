@@ -39,7 +39,7 @@ const DUCKDB_ARCHIVES: [(&str, &str, &str); 2] = [
 
 /// Where tad keeps what it installs for itself: `tad_home` (the contract's TAD_HOME), else the user's data
 /// folder - the platform's XDG_DATA_HOME and HOME, which no contract declares as its own.
-fn home(tad_home: Option<&Path>) -> PathBuf {
+pub(crate) fn home(tad_home: Option<&Path>) -> PathBuf {
     if let Some(h) = tad_home {
         return h.to_path_buf();
     }
@@ -76,7 +76,7 @@ fn binary_fingerprint_path(binary: &Path) -> PathBuf {
 
 /// Whether `binary` is a whole install: it is there, and its SHA-256 is the one written beside it
 /// when it was installed.
-fn installed(binary: &Path) -> bool {
+pub(crate) fn installed(binary: &Path) -> bool {
     let Ok(written) = std::fs::read_to_string(binary_fingerprint_path(binary)) else {
         return false;
     };
@@ -85,16 +85,21 @@ fn installed(binary: &Path) -> bool {
 
 /// A folder of one run's own beside tad's DuckDB, removed when the run is done with it - so that
 /// runs installing at once never write the same file (backlog engine-install-race).
-struct Scratch(PathBuf);
+pub(crate) struct Scratch(PathBuf);
 
 impl Scratch {
-    fn new(beside: &Path) -> Result<Scratch> {
+    pub(crate) fn new(beside: &Path) -> Result<Scratch> {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos());
         let dir = beside.join(format!(".install-{}-{nanos}", std::process::id()));
         std::fs::create_dir(&dir).with_context(|| format!("making {}", dir.display()))?;
         Ok(Scratch(dir))
+    }
+
+    /// A path of `name` in the folder.
+    pub(crate) fn join(&self, name: &str) -> PathBuf {
+        self.0.join(name)
     }
 }
 
@@ -122,22 +127,9 @@ pub fn install_engine(tad_home: Option<&Path>) -> Result<PathBuf> {
     let scratch = Scratch::new(&dir)?;
     let archive = scratch.0.join("duckdb.zip");
     let url = format!("https://github.com/duckdb/duckdb/releases/download/v{DUCKDB_VERSION}/duckdb_cli-linux-{arch}.zip");
-    let run = |program: &str, args: &[&str]| -> Result<()> {
-        let ok = std::process::Command::new(program)
-            .args(args)
-            .status()
-            .with_context(|| format!("{program} is needed to install DuckDB"))?
-            .success();
-        if !ok {
-            bail!("{program} failed");
-        }
-        Ok(())
-    };
-    run("curl", &["-fsSL", "-o", &archive.to_string_lossy(), &url])?;
-    if sha256_of(&archive)? != *fingerprint {
-        bail!("DuckDB's download does not match its pinned fingerprint - nothing installed");
-    }
-    run(
+    download("DuckDB", &url, &archive, fingerprint)?;
+    run_program(
+        "DuckDB",
         "unzip",
         &[
             "-q",
@@ -151,18 +143,61 @@ pub fn install_engine(tad_home: Option<&Path>) -> Result<PathBuf> {
     if !unpacked.is_file() {
         bail!("the archive held no duckdb");
     }
+    place(&scratch, &unpacked, &path)?;
+    Ok(path)
+}
+
+/// Runs a program that installing `what` needs, and fails when it cannot be started or fails.
+fn run_program(what: &str, program: &str, args: &[&str]) -> Result<()> {
+    let ok = std::process::Command::new(program)
+        .args(args)
+        .status()
+        .with_context(|| format!("{program} is needed to install {what}"))?
+        .success();
+    if !ok {
+        bail!("{program} failed");
+    }
+    Ok(())
+}
+
+/// Downloads `url` to `to` with curl and checks its SHA-256 against the pinned `fingerprint`: what is
+/// downloaded and does not match is never used (shared by every binary tad installs for itself).
+pub(crate) fn download(what: &str, url: &str, to: &Path, fingerprint: &str) -> Result<()> {
+    // a stalled network fails (after 30 s to connect, 10 minutes in all) rather than hangs
+    run_program(
+        what,
+        "curl",
+        &[
+            "-fsSL",
+            "--connect-timeout",
+            "30",
+            "--max-time",
+            "600",
+            "-o",
+            &to.to_string_lossy(),
+            url,
+        ],
+    )?;
+    if sha256_of(to)? != fingerprint {
+        bail!("{what}'s download does not match its pinned fingerprint - nothing installed");
+    }
+    Ok(())
+}
+
+/// Makes `unpacked` (in the run's `scratch`) executable and renames it into place at `path`, with its
+/// fingerprint beside it - the binary first, the fingerprint after: a run that reads between the two sees
+/// no whole install and installs again, never trusts a half one.
+pub(crate) fn place(scratch: &Scratch, unpacked: &Path, path: &Path) -> Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&unpacked, std::fs::Permissions::from_mode(0o755))?;
+        std::fs::set_permissions(unpacked, std::fs::Permissions::from_mode(0o755))?;
     }
-    let written = scratch.0.join("duckdb.sha256");
-    std::fs::write(&written, sha256_of(&unpacked)?)?;
-    // the binary first, its fingerprint after: a run that reads between the two sees no whole install
-    // and installs again, never trusts a half one
-    std::fs::rename(&unpacked, &path).with_context(|| format!("placing {}", path.display()))?;
-    std::fs::rename(&written, binary_fingerprint_path(&path))?;
-    Ok(path)
+    let written = scratch.0.join("fingerprint.sha256");
+    std::fs::write(&written, sha256_of(unpacked)?)?;
+    std::fs::rename(unpacked, path).with_context(|| format!("placing {}", path.display()))?;
+    std::fs::rename(&written, binary_fingerprint_path(path))?;
+    Ok(())
 }
 
 impl DuckDb {
