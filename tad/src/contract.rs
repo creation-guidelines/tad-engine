@@ -73,7 +73,7 @@ impl Command {
             Command::Record => "Run a named record, records/NAME.sql: record NAME --PARAM VALUE ... (short: r); what it writes is kept only if every rule holds",
             Command::Fmt => "Lay out the base's .sql files (queries/ and records/) canonically with a pinned sql-formatter, under the style file .sql-formatter.json in each folder (written where there is none); it never refuses: what it cannot lay out it says and leaves as it is",
             Command::Statements => "The named statements this place keeps, with their parameters; statements queries|records prints their names alone",
-            Command::View => "View the base on the web: view build DIR writes a static folder - its tables as they are, a manifest, a page - that any static host serves and the reader's browser asks with DuckDB-Wasm (tables, rows, links, named queries, free SQL; read-only)",
+            Command::View => "View the base on the web: view build DIR writes a static folder - its tables as they are, a manifest, a page - that any static host serves and the reader's browser asks with DuckDB-Wasm (tables, rows, links, named queries, free SQL; read-only), the engine from a CDN or, with --engine local, in the folder; view serve [DIR] shows a folder on this machine (default: the base, built)",
             Command::Engine => "Install the SQL engine tad uses: DuckDB's pinned binary, checked by fingerprint",
             Command::Declare => "Translate a schema written in SQL into a declaration (TOML), refusing what it does not know",
             Command::Completions => "Print shell completions: bash, zsh, fish or nushell",
@@ -144,9 +144,9 @@ contract! {
     TAD_HOME: String, Command = Input {
         key:         "tad_home",
         ty:          Type::Path,
-        subcommands: &[Command::Engine, Command::Sql, Command::Query, Command::Record, Command::Fmt],
+        subcommands: &[Command::Engine, Command::Sql, Command::Query, Command::Record, Command::Fmt, Command::View],
         env:         Some(Env::new("TAD_HOME")),
-        summary:     "Where tad keeps what it installs for itself, its DuckDB and its sql-formatter (default: $XDG_DATA_HOME/tad, else ~/.local/share/tad)",
+        summary:     "Where tad keeps what it installs for itself, its DuckDB, its sql-formatter and the viewer's engine (default: $XDG_DATA_HOME/tad, else ~/.local/share/tad)",
         ..Input::EMPTY
     };
 
@@ -271,21 +271,41 @@ contract! {
         key:         "action",
         ty:          Type::Enum,
         required:    true,
-        allowed:     &["build"],
+        allowed:     &["build", "serve"],
         subcommands: &[Command::View],
         arg:         Some(Arg { value_name: "ACTION", ..Arg::positional(0) }),
-        summary:     "build: write the static folder the browser asks",
+        summary:     "build: write the static folder the browser asks; serve: show a folder on this machine, for a look before it is published",
         ..Input::EMPTY
     };
 
-    /// The folder the viewer is built in.
+    /// The viewer's folder.
     OUT: String, Command = Input {
         key:         "out",
         ty:          Type::Path,
-        required:    true,
         subcommands: &[Command::View],
         arg:         Some(Arg { value_name: "DIR", ..Arg::positional(1) }),
-        summary:     "The folder the viewer is built in (made if it is not there; run again it writes only what changed, and leaves other files alone)",
+        summary:     "build: the folder the viewer is built in (needed; made if it is not there; run again it writes only what changed, and leaves other files alone). serve: the folder to show, as it is (default: the base built into a scratch folder of the system's temporary folder)",
+        ..Input::EMPTY
+    };
+
+    /// Where the viewer's engine comes from.
+    VIEW_ENGINE: String, Command = Input {
+        key:         "engine",
+        ty:          Type::Enum,
+        allowed:     &["cdn", "local"],
+        subcommands: &[Command::View],
+        arg:         Some(Arg { value_name: "SOURCE", ..Arg::long("engine") }),
+        summary:     "Where the page gets DuckDB-Wasm and its json extension: cdn (the default; jsDelivr and extensions.duckdb.org, about 7 MB for a reader the first time) or local (the pinned engine, checked by SHA-256, kept in the folder - about 80 MB on disk, nothing leaves the host). For build, and for serve with no DIR",
+        ..Input::EMPTY
+    };
+
+    /// The address serve listens on.
+    LISTEN: String, Command = Input {
+        key:         "listen",
+        ty:          Type::String,
+        subcommands: &[Command::View],
+        arg:         Some(Arg { value_name: "ADDR", ..Arg::long("listen") }),
+        summary:     "serve: the address to listen on, HOST:PORT or a port on this machine alone (default 127.0.0.1:0: this machine only, a free port, printed)",
         ..Input::EMPTY
     };
 

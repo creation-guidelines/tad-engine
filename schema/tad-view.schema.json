@@ -53,12 +53,39 @@
     "queries"
   ],
   "definitions": {
+    "Bundle": {
+      "description": "A bundle: the engine's wasm and the worker that runs it.",
+      "type": "object",
+      "properties": {
+        "wasm": {
+          "type": "string"
+        },
+        "worker": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "wasm",
+        "worker"
+      ]
+    },
     "Engine": {
       "description": "The engine the page loads: DuckDB-Wasm at an exact version.",
       "type": "object",
       "properties": {
+        "local": {
+          "description": "Where the folder holds the engine's files (`tad view build --engine local`), paths relative to it.\nAbsent, the page takes the bundles from the CDN, and the json extension from DuckDB's repository.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Local"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "module": {
-          "description": "The ES module to import, as the CDN serves the package bundled.",
+          "description": "The ES module to import: its address as the CDN serves the package bundled, or, where the folder\nholds the engine (`local`), its path in the folder.",
           "type": "string"
         },
         "package": {
@@ -97,6 +124,32 @@
         "type",
         "sql_type",
         "required"
+      ]
+    },
+    "Local": {
+      "description": "What the manifest says of an engine kept in the folder: paths relative to the folder, which the page\nresolves against its own address.",
+      "type": "object",
+      "properties": {
+        "eh": {
+          "$ref": "#/definitions/Bundle"
+        },
+        "extensions": {
+          "description": "The extension repository (`SET custom_extension_repository`): where the engine finds json, which\nit loads when a script reads a JSON file.",
+          "type": "string"
+        },
+        "mvp": {
+          "description": "The two bundles DuckDB-Wasm chooses from by what the browser can run: the eh one where exceptions\nare supported (every current browser), else the mvp one.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Bundle"
+            }
+          ]
+        }
+      },
+      "required": [
+        "mvp",
+        "eh",
+        "extensions"
       ]
     },
     "ParamView": {

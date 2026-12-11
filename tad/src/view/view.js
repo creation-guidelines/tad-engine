@@ -45,16 +45,30 @@ let tables = {}; // name -> manifest table
 let refsFrom = {}; // table -> field -> [target tables]
 let citedBy = {}; // table -> [{ table, field }]
 
+/** An address in the manifest as the browser takes it: a path is the folder's, an address is its own. */
+const absolute = (path) => new URL(path, location.href).href;
+
+/** The engine's own bundles where the folder holds the engine (tad view build --engine local), else the CDN's. */
+function bundles(duckdb) {
+  const local = manifest.engine.local;
+  if (!local) return duckdb.getJsDelivrBundles();
+  const of = (b) => ({ mainModule: absolute(b.wasm), mainWorker: absolute(b.worker) });
+  return { mvp: of(local.mvp), eh: of(local.eh) };
+}
+
 async function startEngine() {
-  const duckdb = await import(manifest.engine.module);
-  const bundle = await duckdb.selectBundle(duckdb.getJsDelivrBundles());
-  // a worker cannot start from another origin: a same-origin blob that imports it
-  const workerUrl = URL.createObjectURL(
-    new Blob([`importScripts(${JSON.stringify(bundle.mainWorker)});`], { type: 'text/javascript' }),
-  );
+  const duckdb = await import(absolute(manifest.engine.module));
+  const bundle = await duckdb.selectBundle(bundles(duckdb));
+  // a worker cannot start from another origin (the CDN's): a same-origin blob that imports it
+  const sameOrigin = new URL(bundle.mainWorker).origin === location.origin;
+  const workerUrl = sameOrigin
+    ? bundle.mainWorker
+    : URL.createObjectURL(
+        new Blob([`importScripts(${JSON.stringify(bundle.mainWorker)});`], { type: 'text/javascript' }),
+      );
   const db = new duckdb.AsyncDuckDB(new duckdb.VoidLogger(), new Worker(workerUrl));
   await db.instantiate(bundle.mainModule, bundle.pthreadWorker);
-  URL.revokeObjectURL(workerUrl);
+  if (!sameOrigin) URL.revokeObjectURL(workerUrl);
   // each table's file is fetched whole and handed over: the engine makes no range requests, which not every
   // browser and static host answers alike (Firefox is the target), and a file that is not there is empty
   await Promise.all(
@@ -65,6 +79,10 @@ async function startEngine() {
     }),
   );
   conn = await db.connect();
+  // where the folder holds the engine it holds the json extension too: the engine looks there, not at DuckDB's
+  if (manifest.engine.local) {
+    await conn.query(`SET custom_extension_repository = '${absolute(manifest.engine.local.extensions).replaceAll("'", "''")}'`);
+  }
   for (const statement of manifest.load.split('\n').filter((s) => s.trim())) await conn.query(statement);
 }
 
@@ -541,7 +559,7 @@ async function main() {
   $('title').textContent = manifest.title ?? 'tad base';
   $('nav').append(h('a', { href: '#' }, 'tables'), ' ', h('a', { href: link({ sql: '' }) }, 'sql'), ' ', ...Object.keys(manifest.queries).length ? [h('a', { href: link({ q: Object.keys(manifest.queries)[0] }) }, 'queries')] : []);
   index();
-  app.replaceChildren(h('p', { class: 'dim' }, `Loading DuckDB-Wasm ${manifest.engine.version} (about 7 MB the first time) and the tables...`));
+  app.replaceChildren(h('p', { class: 'dim' }, `Loading DuckDB-Wasm ${manifest.engine.version} (about ${manifest.engine.local ? '36' : '7'} MB the first time) and the tables...`));
   try {
     await startEngine();
   } catch (e) {

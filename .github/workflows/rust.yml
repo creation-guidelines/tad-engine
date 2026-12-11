@@ -11,6 +11,11 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      # the runner has Firefox and geckodriver (GECKOWEBDRIVER names its folder): tests/browser.rs opens the
+      # built viewer in them, and here a check that cannot run is a failure, not a "not known yet" (the
+      # Makefile sets it too, wherever geckodriver is found)
+      TAD_REQUIRE_FIREFOX: "1"
     steps:
       - uses: actions/checkout@v7
       - run: make land-check
