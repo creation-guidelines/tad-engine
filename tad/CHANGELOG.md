@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.0](https://github.com/creation-guidelines/tad-engine/compare/tad-v0.17.0...tad-v0.18.0) (2026-12-11)
+
+
+### Features
+
+* tad view serve, a local engine, the viewer tested in Firefox, a Pages recipe ([#151](https://github.com/creation-guidelines/tad-engine/issues/151)) ([2922f62](https://github.com/creation-guidelines/tad-engine/commit/2922f622ddd8f5eca2ed244b2fd841d18f351a00))
+
 ## [0.17.0](https://github.com/creation-guidelines/tad-engine/compare/tad-v0.16.0...tad-v0.17.0) (2026-12-11)
 
 
