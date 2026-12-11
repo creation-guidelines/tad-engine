@@ -16,6 +16,7 @@ pub mod init;
 pub mod render;
 pub mod sql;
 pub mod statements;
+pub mod view;
 
 /// The name of tables.toml's schema under schema/ at the repository's root, generated from [`Declaration`]
 /// (the software-engineering canon's practice schema-from-the-types).
@@ -157,7 +158,7 @@ fn split_field(f: &str) -> Result<(&str, &str)> {
 }
 
 /// The field that names a row of `table`: its declared key when that is one field, else `id`.
-fn name_field<'a>(tables: &'a BTreeMap<String, Table>, table: &str) -> &'a str {
+pub fn name_field<'a>(tables: &'a BTreeMap<String, Table>, table: &str) -> &'a str {
     match tables.get(table).map(|t| t.key.as_slice()) {
         Some([one]) => one,
         _ => "id",

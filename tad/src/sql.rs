@@ -2,7 +2,7 @@
 //! declared tables are loaded into a SQL engine, the statement runs, and the tables come back through
 //! tad's canonical form and checks - a query changes nothing; a change is kept only if every rule
 //! still holds. The engine is whatever answers `SqlEngine`: today DuckDB's standalone binary.
-use crate::{canonical_line, check, Declaration, Field, Table};
+use crate::{canonical_line, check, Declaration, Table};
 use anyhow::{bail, Context, Result};
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
@@ -19,6 +19,10 @@ pub struct DuckDb {
 
 /// The DuckDB tad installs for itself: a pinned release, checked by fingerprint before it is trusted.
 pub const DUCKDB_VERSION: &str = "1.5.5";
+/// The DuckDB-Wasm the web viewer (tad view) runs the same script in, pinned to an exact version on npm
+/// (the last plain release, 1.32.0, is older than tad's DuckDB; this dev build carries DuckDB 1.5.4 -
+/// research tad-web-viewer-free-sql-proof). The only place the pin is written.
+pub const DUCKDB_WASM_VERSION: &str = "1.33.1-dev57.0";
 /// (this machine's architecture, DuckDB's name for it, the SHA-256 of its archive)
 const DUCKDB_ARCHIVES: [(&str, &str, &str); 2] = [
     (
@@ -239,8 +243,10 @@ impl SqlEngine for DuckDb {
     }
 }
 
-fn sql_type(f: &Field) -> &'static str {
-    match f.ty.as_str() {
+/// The DuckDB type a declared type is loaded as: the one owner of the mapping, for tables and for a named
+/// statement's parameters.
+pub fn duckdb_type(declared: &str) -> &'static str {
+    match declared {
         "integer" => "BIGINT",
         "number" => "DOUBLE",
         "boolean" => "BOOLEAN",
@@ -258,14 +264,16 @@ fn text(s: &str) -> String {
     format!("'{}'", s.replace('\'', "''"))
 }
 
-/// The script that makes every declared table in the engine and fills it from its file.
-pub fn load_script(dir: &Path, d: &Declaration) -> String {
+/// The script that makes every declared table in the engine and fills it from its file. The files are read
+/// from `dir`; the script names them `named_by/TABLE.json` - `dir` itself for the engine on this machine, a
+/// path relative to a folder for one that reads them elsewhere (tad view).
+pub fn load_script(dir: &Path, named_by: &Path, d: &Declaration) -> String {
     let mut s = String::new();
     for (table, t) in &d.tables {
         let columns: Vec<String> = t
             .fields
             .iter()
-            .map(|f| format!("{} {}", name(&f.name), sql_type(f)))
+            .map(|f| format!("{} {}", name(&f.name), duckdb_type(&f.ty)))
             .collect();
         s.push_str(&format!(
             "CREATE TABLE {} ({});\n",
@@ -280,12 +288,12 @@ pub fn load_script(dir: &Path, d: &Declaration) -> String {
             let spec: Vec<String> = t
                 .fields
                 .iter()
-                .map(|f| format!("{}: {}", text(&f.name), text(sql_type(f))))
+                .map(|f| format!("{}: {}", text(&f.name), text(duckdb_type(&f.ty))))
                 .collect();
             s.push_str(&format!(
                 "INSERT INTO {} SELECT * FROM read_json({}, format = 'newline_delimited', columns = {{{}}});\n",
                 name(table),
-                text(&file.to_string_lossy()),
+                text(&named_by.join(format!("{table}.json")).to_string_lossy()),
                 spec.join(", ")
             ));
         }
@@ -375,7 +383,7 @@ fn run(
     let scratch = std::env::temp_dir().join(format!("tad-sql-{}-{call}", std::process::id()));
     let _ = std::fs::remove_dir_all(&scratch);
     std::fs::create_dir_all(&scratch)?;
-    let mut script = load_script(dir, d);
+    let mut script = load_script(dir, dir, d);
     script.push_str(statement);
     script.push_str(";\n");
     for table in d.tables.keys() {
@@ -504,9 +512,17 @@ fields = [{ name = "id", type = "string", required = true }, { name = "text", ty
     #[test]
     fn the_script_makes_and_fills_the_declared_tables() {
         let (dir, d) = data();
-        let s = load_script(&dir, &d);
+        let s = load_script(&dir, &dir, &d);
         assert!(s.contains("CREATE TABLE \"items\" (\"id\" VARCHAR, \"status\" VARCHAR, \"size\" DOUBLE, \"when\" DATE);"), "{s}");
         assert!(s.contains("columns = {'id': 'VARCHAR', 'status': 'VARCHAR', 'size': 'DOUBLE', 'when': 'DATE'}"), "{s}");
+    }
+
+    #[test]
+    fn the_script_can_name_its_files_otherwise_than_it_reads_them() {
+        let (dir, d) = data();
+        let s = load_script(&dir, Path::new("data"), &d);
+        assert!(s.contains("read_json('data/items.json', format"), "{s}");
+        assert!(!s.contains(&*dir.to_string_lossy()), "{s}");
     }
 
     #[test]

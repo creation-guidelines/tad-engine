@@ -1,7 +1,6 @@
 //! The web viewer (research tad-web-viewer, decision 2026-12-11-tad-view-in-the-browser): `tad view build
 //! DIR` writes a plain static folder - the base's files as they are, the viewer, and a manifest tad made
 //! from the declaration - that any static host serves and the reader's browser asks with DuckDB-Wasm.
-//! Waits on backlog tad-view-build; un-ignore it in that change.
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -64,7 +63,6 @@ fn temp(name: &str) -> PathBuf {
 }
 
 #[test]
-#[ignore = "waits on backlog tad-view-build"]
 fn view_build_writes_a_static_folder_the_browser_asks_as_tad_sql_does() {
     let at = temp("base");
     let out = temp("out");
@@ -99,6 +97,13 @@ fn view_build_writes_a_static_folder_the_browser_asks_as_tad_sql_does() {
         "{load}"
     );
     assert!(!load.contains(at.to_str().unwrap()), "{load}");
+    // and it is the very script tad sql runs - load_script - named by the folder's relative paths, whole
+    let declared: tad::Declaration =
+        toml::from_str(&std::fs::read_to_string(at.join("tables.toml")).unwrap()).unwrap();
+    assert_eq!(
+        load,
+        tad::sql::load_script(&at.join("data"), Path::new("data"), &declared)
+    );
 
     // Links follow the declared references.
     assert_eq!(manifest["references"][0]["field"], "items.source");
@@ -127,4 +132,35 @@ fn view_build_writes_a_static_folder_the_browser_asks_as_tad_sql_does() {
     for d in [&at, &out, &again] {
         std::fs::remove_dir_all(d).unwrap();
     }
+}
+
+/// `tad view build .` in the base itself, or with --data elsewhere into a folder that is the base's: it
+/// would write the page into the base and remove or overwrite its tables. It is refused and nothing moves.
+#[test]
+fn view_build_refuses_the_folder_the_base_is_in() {
+    let at = temp("own");
+    base(&at);
+    std::fs::write(at.join("data/stray.json"), "kept\n").unwrap();
+    let before = std::fs::read(at.join("data/items.json")).unwrap();
+
+    let o = tad(&at, &["view", "build", "."]);
+    assert!(
+        !o.status.success() && said(&o).contains("base's own folder"),
+        "{}",
+        said(&o)
+    );
+    let o = tad(&at, &["view", "build", "data"]);
+    assert!(
+        !o.status.success() && said(&o).contains("data folder"),
+        "{}",
+        said(&o)
+    );
+
+    assert!(!at.join("index.html").exists() && !at.join("tad-view.json").exists());
+    assert_eq!(
+        std::fs::read(at.join("data/stray.json")).unwrap(),
+        b"kept\n"
+    );
+    assert_eq!(std::fs::read(at.join("data/items.json")).unwrap(), before);
+    std::fs::remove_dir_all(at).unwrap();
 }

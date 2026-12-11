@@ -1,0 +1,238 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Manifest",
+  "description": "What the viewer page reads: everything about the base it shows, made from the declaration.",
+  "type": "object",
+  "properties": {
+    "engine": {
+      "$ref": "#/definitions/Engine"
+    },
+    "load": {
+      "description": "The SQL that makes every table in the engine and fills it from `data/TABLE.json`: the script\n`tad sql` runs, with paths relative to the folder.",
+      "type": "string"
+    },
+    "queries": {
+      "description": "The named queries (queries/NAME.sql), by name.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/definitions/QueryView"
+      }
+    },
+    "read_only": {
+      "description": "The gate free SQL passes: a query with one `?`, the statement as text, giving one row `ok, why` -\nwhether the engine reads it as exactly one statement that only reads (a SELECT, WITH, FROM, VALUES,\nDESCRIBE or SHOW), and where it does not, why. The page runs nothing that is not `ok`.",
+      "type": "string"
+    },
+    "references": {
+      "description": "The declared links between tables: `field` is `table.field`, and names a row of one of `to`.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/Reference"
+      }
+    },
+    "tables": {
+      "description": "The tables, the about table first where there is one, then by name.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/TableView"
+      }
+    },
+    "title": {
+      "description": "The base's title (the declaration's [site] title), when it has one.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "engine",
+    "load",
+    "read_only",
+    "tables",
+    "references",
+    "queries"
+  ],
+  "definitions": {
+    "Engine": {
+      "description": "The engine the page loads: DuckDB-Wasm at an exact version.",
+      "type": "object",
+      "properties": {
+        "module": {
+          "description": "The ES module to import, as the CDN serves the package bundled.",
+          "type": "string"
+        },
+        "package": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "package",
+        "version",
+        "module"
+      ]
+    },
+    "FieldView": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "sql_type": {
+          "description": "The DuckDB type it is loaded as.",
+          "type": "string"
+        },
+        "type": {
+          "description": "The declared type: string, integer, number, boolean, date or list.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "type",
+        "sql_type",
+        "required"
+      ]
+    },
+    "ParamView": {
+      "type": "object",
+      "properties": {
+        "about": {
+          "type": "string"
+        },
+        "default": {
+          "description": "The default as the header writes it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "from_text": {
+          "description": "How the text the reader gave becomes the variable's value: an expression with one `?`, run as\n`SET VARIABLE variable = <this>` prepared, so no literal is written by the page.",
+          "type": "string"
+        },
+        "name": {
+          "description": "As the header names it.",
+          "type": "string"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "type": {
+          "description": "Its DuckDB type.",
+          "type": "string"
+        },
+        "variable": {
+          "description": "The engine variable the statement reads it from (`run-at` is `run_at`).",
+          "type": "string"
+        },
+        "when_empty": {
+          "description": "What the variable is when the reader gave nothing: an expression; absent where a value is required.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "variable",
+        "type",
+        "required",
+        "about",
+        "from_text"
+      ]
+    },
+    "QueryView": {
+      "type": "object",
+      "properties": {
+        "about": {
+          "description": "What it does: the first paragraph of its header.",
+          "type": "string"
+        },
+        "params": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ParamView"
+          }
+        },
+        "sql": {
+          "description": "The statement with each `$NAME` written as `getvariable('NAME')`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "about",
+        "params",
+        "sql"
+      ]
+    },
+    "Reference": {
+      "description": "`field` (\"table.field\") names a row of one of `to` (by its key when that is one field, else by id); an empty value names nothing and passes.",
+      "type": "object",
+      "properties": {
+        "field": {
+          "type": "string"
+        },
+        "to": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "field",
+        "to"
+      ]
+    },
+    "TableView": {
+      "type": "object",
+      "properties": {
+        "fields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/FieldView"
+          }
+        },
+        "file": {
+          "description": "Its file in the folder, as the load script names it.",
+          "type": "string"
+        },
+        "key": {
+          "description": "The declared key: the fields whose values name a row.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "name": {
+          "type": "string"
+        },
+        "name_field": {
+          "description": "The field a reference names a row by: the key when it is one field, else `id`.",
+          "type": "string"
+        },
+        "rows": {
+          "description": "How many rows its file holds.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "name",
+        "key",
+        "name_field",
+        "file",
+        "rows",
+        "fields"
+      ]
+    }
+  }
+}
