@@ -26,6 +26,7 @@ tad fmt                        # lay out the base's .sql canonically (sql-format
 tad statements [queries|records]   # the named statements this place keeps, with their parameters
 tad view build DIR [--engine local]   # the base as a static folder any web server serves: its tables as they are, a manifest, a page that asks them with DuckDB-Wasm in the reader's browser (tables, rows, links, named queries, read-only SQL); --engine local keeps the engine in the folder
 tad view serve [DIR] [--listen ADDR]  # a folder (default: the base, built) on this machine, for a look before it is published
+tad export sqlite|duckdb FILE  # the base as one database file any tool opens, with its keys: sqlite carries every declared key, duckdb the primary keys alone
 tad completions bash|zsh|fish|nushell; tad man   # derived from the command line's contract (argenv)
 tad engine                     # install the SQL engine tad uses: DuckDB's pinned binary, checked by fingerprint
 tad declare --from-sql schema.sql   # translate a DuckDB schema into a declaration (refusing what it does not know)
@@ -224,6 +225,28 @@ a hook or a CI step can require.
 **Any other static host** - Codeberg Pages, a web server's directory, an object store: `tad view build DIR` where it
 serves from, or copy the built folder there. Nothing is asked of the host beyond serving files with their types
 (`.wasm` as `application/wasm`, `.js` as JavaScript - the usual defaults); `tad view serve` shows what it will see.
+
+## A database file: `tad export`
+
+`tad export sqlite FILE` and `tad export duckdb FILE` write the base as one database file, for any tool that opens
+SQLite or DuckDB - a graphical viewer draws the relations from its keys (DbGate, for one, set up in
+[grenudi/tad-dbgate](https://github.com/grenudi/tad-dbgate)). Only what `tables.toml` declares becomes a key:
+
+- **SQLite** carries every key: each table's `key` as its PRIMARY KEY, and a FOREIGN KEY for each
+  `[[rules.references]]` and each table it names. The keys are declared and not enforced: the rows go in with foreign
+  keys off, as SQLite leaves them unless a reader turns them on. A reference into a table keyed by several fields
+  points at its `id` (tad names such a row by its id), which is unique only with the rest of the key - SQLite would
+  refuse that key if it were enforced. This is the file that shows the relations.
+- **DuckDB** carries the PRIMARY KEYs alone: DuckDB enforces every foreign key, and refuses one into several tables or
+  into an id that is not unique on its own. It's the file for DuckDB's SQL.
+- **Lists are never keys.** A `list` field, or a text holding several ids (comma-separated), is never a key: SQL
+  relates one value to one row. A reference that can't become a key is named in a `no key:` line.
+
+Values keep their declared types; in SQLite, dates are ISO text, booleans 0 or 1, and lists their JSON. Only declared
+fields go in: a table with `extra_fields` is named in a `not in the file:` line. The export is as good as the base -
+run `tad check` first: SQLite takes a value of the wrong type as it is, where DuckDB refuses it. The file is written
+beside FILE first and replaces it only once whole, so a failed export leaves the old file as it was; a journal or
+write-ahead log left beside the old file is removed with it, so that it is not replayed into the new one.
 
 ## Using it
 

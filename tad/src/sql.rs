@@ -307,13 +307,28 @@ fn text(s: &str) -> String {
 /// from `dir`; the script names them `named_by/TABLE.json` - `dir` itself for the engine on this machine, a
 /// path relative to a folder for one that reads them elsewhere (tad view).
 pub fn load_script(dir: &Path, named_by: &Path, d: &Declaration) -> String {
+    load_script_keyed(dir, named_by, d, false)
+}
+
+/// As [`load_script`]; with `keyed`, each table with a declared key carries it as its PRIMARY KEY, which
+/// DuckDB enforces as the rows go in (tad export).
+pub(crate) fn load_script_keyed(
+    dir: &Path,
+    named_by: &Path,
+    d: &Declaration,
+    keyed: bool,
+) -> String {
     let mut s = String::new();
     for (table, t) in &d.tables {
-        let columns: Vec<String> = t
+        let mut columns: Vec<String> = t
             .fields
             .iter()
             .map(|f| format!("{} {}", name(&f.name), duckdb_type(&f.ty)))
             .collect();
+        if keyed && !t.key.is_empty() {
+            let key: Vec<String> = t.key.iter().map(|k| name(k)).collect();
+            columns.push(format!("PRIMARY KEY ({})", key.join(", ")));
+        }
         s.push_str(&format!(
             "CREATE TABLE {} ({});\n",
             name(table),

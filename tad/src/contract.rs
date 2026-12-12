@@ -17,6 +17,7 @@ pub enum Command {
     Init,
     Statements,
     View,
+    Export,
     Engine,
     Declare,
     Completions,
@@ -35,6 +36,7 @@ impl Command {
         Command::Fmt,
         Command::Statements,
         Command::View,
+        Command::Export,
         Command::Engine,
         Command::Declare,
         Command::Completions,
@@ -54,6 +56,7 @@ impl Command {
             Command::Fmt => "fmt",
             Command::Statements => "statements",
             Command::View => "view",
+            Command::Export => "export",
             Command::Engine => "engine",
             Command::Declare => "declare",
             Command::Completions => "completions",
@@ -74,6 +77,7 @@ impl Command {
             Command::Fmt => "Lay out the base's .sql files (queries/ and records/) canonically with a pinned sql-formatter, under the style file .sql-formatter.json in each folder (written where there is none); it never refuses: what it cannot lay out it says and leaves as it is",
             Command::Statements => "The named statements this place keeps, with their parameters; statements queries|records prints their names alone",
             Command::View => "View the base on the web: view build DIR writes a static folder - its tables as they are, a manifest, a page - that any static host serves and the reader's browser asks with DuckDB-Wasm (tables, rows, links, named queries, free SQL; read-only), the engine from a CDN or, with --engine local, in the folder; view serve [DIR] shows a folder on this machine (default: the base, built)",
+            Command::Export => "Write the base as one database file any tool opens, with the keys tables.toml declares: export sqlite FILE carries each table's PRIMARY KEY and a FOREIGN KEY for each declared reference and each table it names - declared, not enforced (the rows go in with foreign keys off; a reference into a table keyed by several fields points at its id, unique only with the rest of the key); export duckdb FILE carries the PRIMARY KEYs alone, since DuckDB enforces foreign keys and refuses such ones. A list, or a text holding several ids, is never a key. FILE is replaced only once the new one is whole",
             Command::Engine => "Install the SQL engine tad uses: DuckDB's pinned binary, checked by fingerprint",
             Command::Declare => "Translate a schema written in SQL into a declaration (TOML), refusing what it does not know",
             Command::Completions => "Print shell completions: bash, zsh, fish or nushell",
@@ -103,7 +107,7 @@ contract! {
         key:         "tables",
         ty:          Type::Path,
         default:     Some(String::new()),
-        subcommands: &[Command::Check, Command::Canon, Command::Set, Command::Sql, Command::Query, Command::Record, Command::Fmt, Command::Statements, Command::View],
+        subcommands: &[Command::Check, Command::Canon, Command::Set, Command::Sql, Command::Query, Command::Record, Command::Fmt, Command::Statements, Command::View, Command::Export],
         arg:         Some(Arg { value_name: "FILE", ..Arg::long("tables") }),
         summary:     "The declaration (default: tables.toml in the base - the nearest folder up holding one, else the folder tad.toml at the repository root names as base); named statements are kept beside it",
         ..Input::EMPTY
@@ -114,7 +118,7 @@ contract! {
         key:         "data",
         ty:          Type::Path,
         default:     Some(String::new()),
-        subcommands: &[Command::Check, Command::Canon, Command::Set, Command::Sql, Command::Query, Command::Record, Command::View],
+        subcommands: &[Command::Check, Command::Canon, Command::Set, Command::Sql, Command::Query, Command::Record, Command::View, Command::Export],
         arg:         Some(Arg { value_name: "DIR", ..Arg::long("data") }),
         summary:     "The folder holding one TABLE.json file per table (default: data in the base)",
         ..Input::EMPTY
@@ -144,7 +148,7 @@ contract! {
     TAD_HOME: String, Command = Input {
         key:         "tad_home",
         ty:          Type::Path,
-        subcommands: &[Command::Engine, Command::Sql, Command::Query, Command::Record, Command::Fmt, Command::View],
+        subcommands: &[Command::Engine, Command::Sql, Command::Query, Command::Record, Command::Fmt, Command::View, Command::Export],
         env:         Some(Env::new("TAD_HOME")),
         summary:     "Where tad keeps what it installs for itself, its DuckDB, its sql-formatter and the viewer's engine (default: $XDG_DATA_HOME/tad, else ~/.local/share/tad)",
         ..Input::EMPTY
@@ -164,7 +168,7 @@ contract! {
     TAD_DUCKDB: String, Command = Input {
         key:         "tad_duckdb",
         ty:          Type::Path,
-        subcommands: &[Command::Sql, Command::Query, Command::Record],
+        subcommands: &[Command::Sql, Command::Query, Command::Record, Command::Export],
         env:         Some(Env::new("TAD_DUCKDB")),
         summary:     "The DuckDB binary tad runs (default: tad's own, installed by tad engine, else duckdb on the PATH)",
         ..Input::EMPTY
@@ -306,6 +310,29 @@ contract! {
         subcommands: &[Command::View],
         arg:         Some(Arg { value_name: "ADDR", ..Arg::long("listen") }),
         summary:     "serve: the address to listen on, HOST:PORT or a port on this machine alone (default 127.0.0.1:0: this machine only, a free port, printed)",
+        ..Input::EMPTY
+    };
+
+    /// The kind of database file written.
+    EXPORT_KIND: String, Command = Input {
+        key:         "export_kind",
+        ty:          Type::Enum,
+        required:    true,
+        allowed:     &["sqlite", "duckdb"],
+        subcommands: &[Command::Export],
+        arg:         Some(Arg { value_name: "KIND", ..Arg::positional(0) }),
+        summary:     "sqlite: every key, the foreign keys declared and not enforced (what a viewer draws relations from); duckdb: the primary keys alone",
+        ..Input::EMPTY
+    };
+
+    /// The database file written.
+    EXPORT_FILE: String, Command = Input {
+        key:         "export_file",
+        ty:          Type::Path,
+        required:    true,
+        subcommands: &[Command::Export],
+        arg:         Some(Arg { value_name: "FILE", ..Arg::positional(1) }),
+        summary:     "The database file to write; one there is replaced once the new one is whole (a failed export leaves it as it was)",
         ..Input::EMPTY
     };
 
