@@ -383,6 +383,22 @@ impl Statement {
         substitute(&self.body, &values)
     }
 
+    /// The body with every parameter written as a stand-in literal of its type: the statement as the engine
+    /// is given it, whatever the values, for a check of its syntax alone (tad fmt's parse check).
+    pub fn with_stand_ins(&self) -> Result<String> {
+        let mut values = BTreeMap::new();
+        for p in &self.params {
+            let stand_in = match p.ty {
+                Type::String | Type::List => "x",
+                Type::Integer | Type::Number => "0",
+                Type::Boolean => "true",
+                Type::Date => "2000-01-01",
+            };
+            values.insert(p.key(), literal(p.ty, stand_in)?);
+        }
+        substitute(&self.body, &values)
+    }
+
     /// The body with every parameter written as the engine's variable of its name, `getvariable('NAME')`:
     /// for an engine that is given each value by `SET VARIABLE` and splices no literal (tad view).
     pub fn with_variables(&self) -> Result<String> {

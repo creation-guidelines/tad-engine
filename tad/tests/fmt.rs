@@ -224,6 +224,125 @@ fn a_file_whose_header_comment_would_change_is_left_as_it_is_and_said() {
     );
 }
 
+/// The pinned sql-formatter's own output, captured (2026-12-12, sql-formatter 15.10.0 under oco/'s style):
+/// adjacent strings split across lines, which SQL joins, it puts on one line - a syntax error in DuckDB
+/// (backlog tad-fmt-parse-guard). These tests ask the pinned DuckDB, which land-check installs.
+const ADJACENT_STRINGS: [&str; 2] = [
+    include_str!("fmt/adjacent-strings.original.sql"),
+    include_str!("fmt/adjacent-strings.formatted.sql"),
+];
+
+#[test]
+fn a_layout_that_would_not_parse_is_never_written_and_said() {
+    let s = scratch("adjacent", true);
+    s.write("queries/a.sql", ADJACENT_STRINGS[0]);
+    std::fs::write(s.root.join("formatted.sql"), ADJACENT_STRINGS[1]).unwrap();
+    let formatter = stand_in(
+        &s,
+        &format!("cat '{}'", s.root.join("formatted.sql").display()),
+    );
+    let o = s.fmt(Some(&formatter));
+    assert!(o.status.success(), "{}", said(&o));
+    assert_eq!(s.read("queries/a.sql"), ADJACENT_STRINGS[0]);
+    assert!(
+        stderr(&o).contains("left as it is: queries/a.sql - the formatter's layout would not parse in DuckDB: Parser Error: syntax error at or near \"'y'\""),
+        "{}",
+        said(&o)
+    );
+}
+
+#[test]
+fn a_file_that_does_not_parse_as_it_is_is_said_so_and_left() {
+    let s = scratch("broken", true);
+    s.write("queries/a.sql", "SELECT 'x' 'y';\n");
+    let formatter = stand_in(&s, "echo \"SELECT  'x' 'y';\"");
+    let o = s.fmt(Some(&formatter));
+    assert!(o.status.success(), "{}", said(&o));
+    assert_eq!(s.read("queries/a.sql"), "SELECT 'x' 'y';\n");
+    assert!(
+        stderr(&o).contains(
+            "left as it is: queries/a.sql - it does not parse in DuckDB as it is: Parser Error"
+        ),
+        "{}",
+        said(&o)
+    );
+}
+
+#[test]
+fn a_layout_whose_parse_cannot_be_checked_is_never_written() {
+    let s = scratch("no-parser", true);
+    s.write("queries/a.sql", "select 1;\n");
+    let formatter = stand_in(&s, "echo 'SELECT 1;'");
+    let o = isolated(env!("CARGO_BIN_EXE_tad"))
+        .arg("fmt")
+        .current_dir(&s.root)
+        .env("TAD_SQL_FORMATTER", &formatter)
+        .env("TAD_DUCKDB", "/bin/false")
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", said(&o));
+    assert_eq!(s.read("queries/a.sql"), "select 1;\n");
+    assert!(
+        stderr(&o)
+            .contains("left as it is: queries/a.sql - its layout could not be checked to parse"),
+        "{}",
+        said(&o)
+    );
+}
+
+/// A parameter parses only once tad has written it as a literal (review of the branch, finding 1): the
+/// check reads the statement as tad runs it, so the file is laid out, not refused.
+#[test]
+fn a_parameter_that_parses_only_as_a_literal_is_laid_out() {
+    let s = scratch("param", true);
+    let text = "-- q\n-- --days integer\nselect now() - INTERVAL $days DAY;\n";
+    s.write("queries/a.sql", text);
+    let formatter = stand_in(&s, "cat \"$3\"; echo");
+    let o = s.fmt(Some(&formatter));
+    assert!(o.status.success(), "{}", said(&o));
+    assert_eq!(s.read("queries/a.sql"), format!("{text}\n"));
+    assert!(
+        stderr(&o).contains("laid out: queries/a.sql"),
+        "{}",
+        said(&o)
+    );
+}
+
+/// A base laid out already needs no DuckDB: nothing would change, so nothing is checked.
+#[test]
+fn a_base_laid_out_already_asks_no_duckdb() {
+    let s = scratch("laid-out", true);
+    s.write("queries/a.sql", "SELECT 1;\n");
+    let formatter = as_it_is(&s);
+    let o = isolated(env!("CARGO_BIN_EXE_tad"))
+        .arg("fmt")
+        .current_dir(&s.root)
+        .env("TAD_SQL_FORMATTER", &formatter)
+        .env("TAD_DUCKDB", "/nonexistent/duckdb")
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", said(&o));
+    let lines = stderr(&o);
+    assert!(lines.lines().all(|l| l.starts_with("style: ")), "{lines}");
+}
+
+#[test]
+fn the_real_formatter_never_writes_the_adjacent_strings_it_would_break() {
+    let Some(formatter) = real_formatter() else {
+        return;
+    };
+    let s = scratch("real-adjacent", true);
+    s.write("queries/a.sql", ADJACENT_STRINGS[0]);
+    let o = s.fmt(formatter.as_deref());
+    assert!(o.status.success(), "{}", said(&o));
+    assert_eq!(s.read("queries/a.sql"), ADJACENT_STRINGS[0]);
+    assert!(
+        stderr(&o).contains("the formatter's layout would not parse in DuckDB"),
+        "{}",
+        said(&o)
+    );
+}
+
 /// The review's blockers, through tad fmt: no string's value changes, whatever the formatter wrote.
 #[test]
 fn strings_with_parens_dollars_escapes_and_trailing_spaces_come_through_tad_fmt_as_they_were() {

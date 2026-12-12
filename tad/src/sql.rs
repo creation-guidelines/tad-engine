@@ -282,6 +282,74 @@ impl SqlEngine for DuckDb {
     }
 }
 
+/// Whether a script parses, as an engine's parser says.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Parsed {
+    Parses,
+    /// It does not: what the parser said.
+    Fails(String),
+}
+
+/// What reads a script without running any of it, and says whether it parses.
+pub trait SqlParser {
+    fn parse(&self, script: &str) -> Result<Parsed>;
+}
+
+/// What the first statement of a parse check fails with, on purpose.
+const PARSED_MARK: &str = "tad: the script parses, and none of it was run";
+
+/// The largest script the parse check passes on DuckDB's command line, under Linux's 128 KiB for one
+/// argument, with room for the mark.
+const PARSE_LIMIT: usize = 120 * 1024;
+
+impl SqlParser for DuckDb {
+    /// DuckDB parses the whole of a `-c` script before it runs any of it: a script that does not parse fails
+    /// on its parser's error, and one that does stops at its first statement, put there to fail - so nothing
+    /// of the script runs (no COPY writes, no ATTACH opens). An empty in-memory database, and no init file.
+    fn parse(&self, script: &str) -> Result<Parsed> {
+        // a -c script is one argument, and Linux takes at most 128 KiB in one (MAX_ARG_STRLEN); stdin is no
+        // way round it, as the CLI runs dot-commands it reads there
+        if script.len() > PARSE_LIMIT {
+            bail!(
+                "it is {} KiB, and DuckDB's parse check takes at most {} KiB on its command line",
+                script.len() / 1024,
+                PARSE_LIMIT / 1024
+            );
+        }
+        if script.contains('\0') {
+            bail!("it holds a NUL byte, which no command line can carry");
+        }
+        let out = std::process::Command::new(&self.binary)
+            .args(["-bail", "-init", "/dev/null", ":memory:", "-c"])
+            .arg(format!("SELECT error('{PARSED_MARK}');\n{script}"))
+            .output()
+            .with_context(|| format!("starting {}", self.binary.display()))?;
+        let said = String::from_utf8_lossy(&out.stderr);
+        // the parser's error first: its context may quote the line that holds the mark
+        if let Some(at) = said.find("Parser Error") {
+            // its first line, cut short: it quotes the token it stopped at, which may be a long string
+            let first: String = said[at..]
+                .lines()
+                .next()
+                .unwrap_or_default()
+                .trim()
+                .chars()
+                .take(200)
+                .collect();
+            return Ok(Parsed::Fails(first));
+        }
+        if said.contains(PARSED_MARK) {
+            return Ok(Parsed::Parses);
+        }
+        bail!(
+            "{} did not say whether it parses ({}): {}",
+            self.binary.display(),
+            out.status,
+            said.trim()
+        )
+    }
+}
+
 /// The DuckDB type a declared type is loaded as: the one owner of the mapping, for tables and for a named
 /// statement's parameters.
 pub fn duckdb_type(declared: &str) -> &'static str {
@@ -740,5 +808,52 @@ fields = [{ name = "id", type = "string", required = true }, { name = "text", ty
         std::fs::write(&binary, b"a whole bin").unwrap();
         assert!(!installed(&binary));
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// The parse check on the pinned DuckDB (land-check installs it): what parses, what does not, and that
+    /// nothing of a script runs - checked by files a statement or a dot-command would write. Cases from the
+    /// review of the branch (2026-12-12), each run by hand first on DuckDB 1.5.5.
+    #[test]
+    fn the_parse_check_runs_nothing_and_tells_what_parses() {
+        let Ok(duckdb) = DuckDb::find() else {
+            eprintln!("skipped: no DuckDB (run tad engine)");
+            return;
+        };
+        let d = std::env::temp_dir().join(format!("tad-parse-{}", unique()));
+        std::fs::create_dir_all(&d).unwrap();
+        let copied = d.join("copied.csv");
+        let shell = d.join("shell");
+        let parses = |s: &str| duckdb.parse(s).unwrap() == Parsed::Parses;
+
+        assert!(parses(&format!(
+            "COPY (SELECT 1) TO '{}';\nATTACH '{}' AS x;",
+            copied.display(),
+            d.join("attached.duckdb").display()
+        )));
+        assert!(!copied.exists() && !d.join("attached.duckdb").exists());
+        assert!(!parses(&format!(
+            ".shell touch {}\nSELECT 1;",
+            shell.display()
+        )));
+        assert!(!shell.exists());
+
+        assert!(parses(&format!("SELECT '{PARSED_MARK}';")));
+        assert!(parses("SELECT 1; -- a comment with no newline"));
+        assert!(parses("SELECT 'x'\n  'y';"));
+        for broken in [
+            "SELECT 'x' 'y';",
+            "SELECT 'open",
+            "SELECT 1 /* open",
+            "SELECT $$ x",
+        ] {
+            assert!(
+                matches!(duckdb.parse(broken).unwrap(), Parsed::Fails(said) if said.starts_with("Parser Error")),
+                "{broken}"
+            );
+        }
+        // not a parser's error, so not known: never taken for parsing
+        assert!(duckdb.parse("SELECT $1, $a;").is_err());
+        assert!(duckdb.parse(&"-".repeat(PARSE_LIMIT + 1)).is_err());
+        let _ = std::fs::remove_dir_all(&d);
     }
 }
