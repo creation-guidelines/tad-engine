@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.1](https://github.com/creation-guidelines/tad-engine/compare/tad-v0.19.0...tad-v0.19.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* tad fmt writes a layout only where DuckDB still parses it ([#161](https://github.com/creation-guidelines/tad-engine/issues/161)) ([918a87e](https://github.com/creation-guidelines/tad-engine/commit/918a87ec8ed74334c6bb9cc5d5a9c1379fdbefc6))
+
 ## [0.19.0](https://github.com/creation-guidelines/tad-engine/compare/tad-v0.18.0...tad-v0.19.0) (2026-12-12)
 
 
