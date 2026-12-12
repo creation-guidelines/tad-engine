@@ -80,3 +80,4 @@
 {"id":"g-20261212-154733","at":"2026-12-12T15:47:33Z","by":"b-te-o--builder--tad-engine--owner.beefb1","kind":"docs","summary":"tad export: sqlite carries the foreign keys, duckdb only primary keys"}
 {"id":"g-20261212-162404","at":"2026-12-12T16:24:04Z","by":"b-te-te--builder--tad-engine--tad-export.60697d","kind":"feat","summary":"tad export sqlite|duckdb FILE: the base as a database file with its keys","advances":"backlog:tad-export","minutes":120,"load":5}
 {"id":"g-20261212-163340","at":"2026-12-12T16:33:40Z","by":"b-te-te--builder--tad-engine--tad-export.60697d","kind":"docs","summary":"how tad stands after 0.19.0: tad export released"}
+{"id":"g-20261212-164448","at":"2026-12-12T16:44:48Z","by":"b-te-te--builder--tad-engine--tad-export.60697d","kind":"chore","summary":"grenudi/tad-dbgate follows tad's releases: listed in update-pins' consumers"}
