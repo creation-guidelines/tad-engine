@@ -343,6 +343,23 @@ fn run() -> Result<()> {
                 _ => bail!("view build DIR, or view serve [DIR]"),
             }
         }
+        Command::Export => {
+            let kind = tad::export::Kind::parse(
+                &get(&Contract::EXPORT_KIND).context("export sqlite|duckdb FILE")?,
+            )?;
+            let file =
+                PathBuf::from(get(&Contract::EXPORT_FILE).context("export needs a FILE to write")?);
+            let engine;
+            let target = match kind {
+                tad::export::Kind::Duckdb => {
+                    engine = find_engine()?;
+                    tad::export::Target::Duckdb(&engine)
+                }
+                tad::export::Kind::Sqlite => tad::export::Target::Sqlite,
+            };
+            let done = tad::export::export(&data, &declaration(&tables)?, target, &file)?;
+            println!("{}", done.said(&file));
+        }
         Command::Engine => {
             let path = tad::sql::install_engine(tad_home.as_deref())?;
             println!(

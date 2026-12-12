@@ -78,3 +78,4 @@
 {"id":"g-20261212-154030","at":"2026-12-12T15:40:30Z","by":"b-te-o--builder--tad-engine--owner.beefb1","kind":"docs","summary":"DbGate outside tad, tad export inside: decided and handed over"}
 {"id":"g-20261212-154449","at":"2026-12-12T15:44:49Z","by":"b-te-o--builder--tad-engine--owner.beefb1","kind":"test","summary":"the Firefox test waits for the json query's own result, not the one before"}
 {"id":"g-20261212-154733","at":"2026-12-12T15:47:33Z","by":"b-te-o--builder--tad-engine--owner.beefb1","kind":"docs","summary":"tad export: sqlite carries the foreign keys, duckdb only primary keys"}
+{"id":"g-20261212-162404","at":"2026-12-12T16:24:04Z","by":"b-te-te--builder--tad-engine--tad-export.60697d","kind":"feat","summary":"tad export sqlite|duckdb FILE: the base as a database file with its keys","advances":"backlog:tad-export","minutes":120,"load":5}

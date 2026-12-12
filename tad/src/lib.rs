@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
 pub mod base;
+pub mod export;
 pub mod fmt;
 pub mod init;
 pub mod sql;
@@ -671,7 +672,7 @@ pub fn canonical_line(t: &Table, row: &serde_json::Map<String, Value>) -> String
     format!("{{{}}}", parts.join(","))
 }
 
-fn parse_rows(file: &Path) -> Result<Vec<serde_json::Map<String, Value>>> {
+pub(crate) fn parse_rows(file: &Path) -> Result<Vec<serde_json::Map<String, Value>>> {
     let text = std::fs::read_to_string(file).unwrap_or_default();
     let mut rows = Vec::new();
     for (i, l) in text
