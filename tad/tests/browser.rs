@@ -622,9 +622,13 @@ fn check_viewer(
         "{}#sql=SELECT loaded FROM duckdb_extensions() WHERE extension_name = 'json'",
         served.url
     ));
+    // wait for this query's own result: until the page replaces it, the previous query's table is shown
     let loaded = session.until(
         "the extension's state",
-        READ_RESULT,
+        &format!(
+            "const shown = document.querySelector('#app div.scroll table'); \
+             if (!shown || shown.rows[0].cells[0].textContent !== 'loaded') return null; {READ_RESULT}"
+        ),
         Duration::from_secs(60),
     );
     assert_eq!(loaded["rows"][0][0], "true", "json: {loaded}");
