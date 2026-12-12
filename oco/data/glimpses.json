@@ -82,3 +82,4 @@
 {"id":"g-20261212-163340","at":"2026-12-12T16:33:40Z","by":"b-te-te--builder--tad-engine--tad-export.60697d","kind":"docs","summary":"how tad stands after 0.19.0: tad export released"}
 {"id":"g-20261212-164448","at":"2026-12-12T16:44:48Z","by":"b-te-te--builder--tad-engine--tad-export.60697d","kind":"chore","summary":"grenudi/tad-dbgate follows tad's releases: listed in update-pins' consumers"}
 {"id":"g-20261212-165028","at":"2026-12-12T16:50:28Z","by":"b-te-te--builder--tad-engine--tad-export.60697d","kind":"fix","breaking":null,"minutes":90,"load":5,"released":null,"summary":"tad fmt writes a layout only where DuckDB still parses it","advances":"backlog:tad-fmt-parse-guard","touches":null,"where":null}
+{"id":"g-20261212-165832","at":"2026-12-12T16:58:32Z","by":"b-te-te--builder--tad-engine--tad-export.60697d","kind":"docs","summary":"how tad stands after 0.19.1: the parse guard released"}
