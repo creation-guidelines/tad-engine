@@ -95,8 +95,12 @@ another), writes a file back only where it changed, and says each one on stderr 
 
 The style is a file in each folder, `.sql-formatter.json` (sql-formatter's own options). Where a folder has none,
 `tad fmt` writes the default and adds it to git; one that is there is read as it is, so a base fine-tunes its
-layout there. It never refuses: a file the formatter cannot parse, one whose header comment would change, a
-formatter that cannot be installed, a git that will not add - each is said, the file left as it is, and the exit is 0.
+layout there. A new layout is written only where it still parses in DuckDB: the formatter's own output is checked
+by DuckDB's parser, which runs none of it (sql-formatter puts adjacent strings split across lines on one line, a
+syntax error). tad fmt asks tad's DuckDB (`TAD_DUCKDB` names another), installing it the first time a file would
+change, so a base laid out already needs none. It never refuses: a file the formatter cannot parse, one whose header
+comment would change or whose layout would not parse, a formatter that cannot be installed, a git that will not add -
+each is said, the file left as it is, and the exit is 0.
 A CI step that runs `tad fmt` and then checks `git diff` catches what was not committed (`tad init` writes one).
 
 ## The declaration

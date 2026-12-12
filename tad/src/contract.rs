@@ -74,7 +74,7 @@ impl Command {
             Command::Sql => "Ask the data in SQL (DuckDB): a query changes nothing; a change is kept only if every rule still holds",
             Command::Query => "Run a named query, queries/NAME.sql: query NAME --PARAM VALUE ... (short: q); it reads and changes nothing",
             Command::Record => "Run a named record, records/NAME.sql: record NAME --PARAM VALUE ... (short: r); what it writes is kept only if every rule holds",
-            Command::Fmt => "Lay out the base's .sql files (queries/ and records/) canonically with a pinned sql-formatter, under the style file .sql-formatter.json in each folder (written where there is none); it never refuses: what it cannot lay out it says and leaves as it is",
+            Command::Fmt => "Lay out the base's .sql files (queries/ and records/) canonically with a pinned sql-formatter, under the style file .sql-formatter.json in each folder (written where there is none); a file is written only where its new layout still parses in DuckDB (the formatter's own output is checked); it never refuses: what it cannot lay out it says and leaves as it is",
             Command::Statements => "The named statements this place keeps, with their parameters; statements queries|records prints their names alone",
             Command::View => "View the base on the web: view build DIR writes a static folder - its tables as they are, a manifest, a page - that any static host serves and the reader's browser asks with DuckDB-Wasm (tables, rows, links, named queries, free SQL; read-only), the engine from a CDN or, with --engine local, in the folder; view serve [DIR] shows a folder on this machine (default: the base, built)",
             Command::Export => "Write the base as one database file any tool opens, with the keys tables.toml declares: export sqlite FILE carries each table's PRIMARY KEY and a FOREIGN KEY for each declared reference and each table it names - declared, not enforced (the rows go in with foreign keys off; a reference into a table keyed by several fields points at its id, unique only with the rest of the key); export duckdb FILE carries the PRIMARY KEYs alone, since DuckDB enforces foreign keys and refuses such ones. A list, or a text holding several ids, is never a key. FILE is replaced only once the new one is whole",
@@ -168,9 +168,9 @@ contract! {
     TAD_DUCKDB: String, Command = Input {
         key:         "tad_duckdb",
         ty:          Type::Path,
-        subcommands: &[Command::Sql, Command::Query, Command::Record, Command::Export],
+        subcommands: &[Command::Sql, Command::Query, Command::Record, Command::Export, Command::Fmt],
         env:         Some(Env::new("TAD_DUCKDB")),
-        summary:     "The DuckDB binary tad runs (default: tad's own, installed by tad engine, else duckdb on the PATH)",
+        summary:     "The DuckDB binary tad runs (default: tad's own, installed by tad engine, else duckdb on the PATH; tad fmt, which asks it whether a new layout parses, takes no other on the PATH and installs tad's own the first time a file would change)",
         ..Input::EMPTY
     };
 

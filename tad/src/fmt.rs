@@ -1,16 +1,20 @@
 //! `tad fmt`: the .sql files of a base laid out canonically (decision 2026-12-11-sql-laid-out-by-sql-formatter,
 //! on the design of 2026-12-11-sql-formatted-by-sqruff-through-tad-fmt). Every .sql in the base's `queries/`
 //! and `records/` is run through sql-formatter under the folder's style file ([`style`]), then through the
-//! post-pass that lays out `||` chains ([`concat`]), and written back, whole, only where it changed. It never
-//! refuses: a formatter that cannot be installed, a file it cannot parse, one whose header comment would
-//! change, a git that will not add - each is said, the file left as it is, and the run ends well.
+//! post-pass that lays out `||` chains ([`concat`]), and written back, whole, only where it changed and where
+//! the new text still parses in DuckDB (the formatter's own output is not trusted: it joins adjacent strings
+//! split across lines into a syntax error). It never refuses: a formatter that cannot be installed, a file it
+//! cannot parse, one whose header comment would change or whose layout would not parse, a git that will not
+//! add - each is said, the file left as it is, and the run ends well.
 pub mod concat;
 pub mod formatter;
 pub mod style;
 
+use crate::sql::{DuckDb, Parsed, SqlParser};
 use crate::statements::Kind;
 use anyhow::{bail, Context, Result};
 use formatter::SqlFormatter;
+use std::cell::OnceCell;
 use std::fmt::Display;
 use std::path::{Path, PathBuf};
 
@@ -46,11 +50,12 @@ impl Display for Said {
 }
 
 /// Lays out the .sql files of the base at `base` (the folder of its declaration), and says what it did.
-/// `formatter` is the binary TAD_SQL_FORMATTER names, `tad_home` where tad keeps what it installs, `version`
-/// tad's own (the style file names the schema of its release).
+/// `formatter` is the binary TAD_SQL_FORMATTER names, `duckdb` the one TAD_DUCKDB names, `tad_home` where tad
+/// keeps what it installs, `version` tad's own (the style file names the schema of its release).
 pub fn fmt(
     base: &Path,
     formatter: Option<&Path>,
+    duckdb: Option<&Path>,
     tad_home: Option<&Path>,
     version: &str,
 ) -> Vec<Said> {
@@ -62,27 +67,63 @@ pub fn fmt(
         Ok(f) => f,
         Err(e) => return vec![Said::Problem(format!("{e:#} - nothing laid out"))],
     };
+    let parser = DuckDbWhenNeeded {
+        named: duckdb,
+        tad_home,
+        engine: OnceCell::new(),
+    };
     folders
         .iter()
-        .flat_map(|folder| lay_out_folder(folder, &formatter, version))
+        .flat_map(|folder| lay_out_folder(folder, &formatter, &parser, version))
         .collect()
+}
+
+/// The DuckDB that checks a new layout parses, found - or installed, as the formatter is - the first time a
+/// file would change: a base laid out already (its CI's run) needs none.
+struct DuckDbWhenNeeded<'a> {
+    named: Option<&'a Path>,
+    tad_home: Option<&'a Path>,
+    engine: OnceCell<std::result::Result<DuckDb, String>>,
+}
+
+impl SqlParser for DuckDbWhenNeeded<'_> {
+    fn parse(&self, script: &str) -> Result<Parsed> {
+        // the one TAD_DUCKDB names, else tad's own, pinned - never another on the PATH: the check rests on how
+        // the pinned DuckDB parses a -c script (all of it before any of it runs) and names its parser's errors
+        let engine = self.engine.get_or_init(|| match self.named {
+            Some(named) => Ok(DuckDb {
+                binary: named.to_path_buf(),
+            }),
+            None => crate::sql::install_engine(self.tad_home)
+                .map(|binary| DuckDb { binary })
+                .map_err(|e| format!("{e:#}")),
+        });
+        match engine {
+            Ok(duckdb) => duckdb.parse(script),
+            Err(e) => bail!("no DuckDB to check it parses: {e}"),
+        }
+    }
 }
 
 /// The folders of the base that hold statements and have a .sql in them, with those files.
 fn folders_with_sql(base: &Path) -> Vec<Folder> {
     Kind::ALL
         .iter()
-        .map(|kind| base.join(kind.folder()))
-        .map(|dir| Folder {
-            files: sql_files(&dir),
-            dir,
+        .map(|&kind| {
+            let dir = base.join(kind.folder());
+            Folder {
+                kind,
+                files: sql_files(&dir),
+                dir,
+            }
         })
         .filter(|folder| !folder.files.is_empty())
         .collect()
 }
 
-/// A folder and its .sql files, in name order.
+/// A folder of one kind of statement and its .sql files, in name order.
 struct Folder {
+    kind: Kind,
     dir: PathBuf,
     files: Vec<PathBuf>,
 }
@@ -102,7 +143,12 @@ fn sql_files(dir: &Path) -> Vec<PathBuf> {
 }
 
 /// One folder: its style file (written first where it has none), then each of its files.
-fn lay_out_folder(folder: &Folder, formatter: &SqlFormatter, version: &str) -> Vec<Said> {
+fn lay_out_folder(
+    folder: &Folder,
+    formatter: &SqlFormatter,
+    parser: &dyn SqlParser,
+    version: &str,
+) -> Vec<Said> {
     let mut said = Vec::new();
     let style_file = folder.dir.join(style::STYLE_FILE);
     if !style_file.exists() {
@@ -121,12 +167,9 @@ fn lay_out_folder(folder: &Folder, formatter: &SqlFormatter, version: &str) -> V
             return said;
         }
     };
-    said.extend(
-        folder
-            .files
-            .iter()
-            .filter_map(|file| lay_out_file(file, &style_file, &indent, formatter)),
-    );
+    said.extend(folder.files.iter().filter_map(|file| {
+        lay_out_file(file, folder.kind, &style_file, &indent, formatter, parser)
+    }));
     said
 }
 
@@ -182,9 +225,11 @@ fn add_to_git(file: &Path) -> Result<bool> {
 /// One file laid out, or said why not; `None` where it is laid out already.
 fn lay_out_file(
     file: &Path,
+    kind: Kind,
     style_file: &Path,
     indent: &str,
     formatter: &SqlFormatter,
+    parser: &dyn SqlParser,
 ) -> Option<Said> {
     let left = |why: String| {
         Some(Said::Left {
@@ -210,6 +255,9 @@ fn lay_out_file(
     if new == old {
         return None;
     }
+    if let Some(why) = would_not_parse(&old, &new, |text| as_run(kind, file, text), parser) {
+        return left(why);
+    }
     match write_whole(file, &new) {
         Ok(()) => Some(Said::LaidOut(file.to_path_buf())),
         Err(e) => left(format!("it cannot be written: {e:#}")),
@@ -226,6 +274,38 @@ fn unsafe_to_write(old: &str, new: &str) -> Option<&'static str> {
         return Some("nothing would be left of it");
     }
     None
+}
+
+/// A statement's text as tad gives it to the engine: each `$NAME` written as a literal of its type (here a
+/// stand-in), since `INTERVAL $n DAY` parses only once `$n` is a literal. A text whose header does not read
+/// as a statement's is checked as it is.
+fn as_run(kind: Kind, file: &Path, text: &str) -> String {
+    let name = file
+        .file_stem()
+        .map(|s| s.to_string_lossy())
+        .unwrap_or_default();
+    crate::statements::parse(kind, &name, text)
+        .and_then(|s| s.with_stand_ins())
+        .unwrap_or_else(|_| text.to_string())
+}
+
+/// Why `new` must not take the place of `old` as DuckDB's parser sees them: `new` does not parse, or
+/// whether it does cannot be known. A file that did not parse either is said as such.
+fn would_not_parse(
+    old: &str,
+    new: &str,
+    as_run: impl Fn(&str) -> String,
+    parser: &dyn SqlParser,
+) -> Option<String> {
+    let said = match parser.parse(&as_run(new)) {
+        Ok(Parsed::Parses) => return None,
+        Ok(Parsed::Fails(said)) => said,
+        Err(e) => return Some(format!("its layout could not be checked to parse: {e:#}")),
+    };
+    Some(match parser.parse(&as_run(old)) {
+        Ok(Parsed::Fails(was)) => format!("it does not parse in DuckDB as it is: {was}"),
+        _ => format!("the formatter's layout would not parse in DuckDB: {said}"),
+    })
 }
 
 /// The `--` lines a text begins with.

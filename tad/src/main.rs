@@ -412,6 +412,7 @@ fn run() -> Result<()> {
             for said in tad::fmt::fmt(
                 &statements::root_of(&tables),
                 sql_formatter.as_deref(),
+                duckdb.as_deref(),
                 tad_home.as_deref(),
                 env!("CARGO_PKG_VERSION"),
             ) {
