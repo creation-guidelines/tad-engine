@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.0](https://github.com/creation-guidelines/tad-engine/compare/tad-v0.18.0...tad-v0.19.0) (2026-12-12)
+
+
+### Features
+
+* tad export sqlite|duckdb FILE: the base as a database file with its keys ([#157](https://github.com/creation-guidelines/tad-engine/issues/157)) ([b51cc59](https://github.com/creation-guidelines/tad-engine/commit/b51cc596a29ff206b467fc18d1769c44ad69ef50))
+
 ## [0.18.0](https://github.com/creation-guidelines/tad-engine/compare/tad-v0.17.0...tad-v0.18.0) (2026-12-11)
 
 
