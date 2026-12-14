@@ -50,8 +50,9 @@ for r in $repos; do
 		sed -i "s/^version=\"\${TAD_VERSION:-$pin}\"\$/version=\"\${TAD_VERSION:-$latest}\"/" bin/install-tad.sh
 		grep -q "TAD_VERSION:-$latest}" bin/install-tad.sh || { echo "$r: the pin did not move" >&2; exit 1; }
 		TAD_DEST="$bin" TAD_VERSION="$latest" ./bin/install-tad.sh >/dev/null
-		# a base started by tad init has no Makefile: tad itself canonicalizes
-		if [ -f Makefile ]; then
+		# a base started by tad init has no Makefile, and a Makefile may have no canon target (ideal-knowledge-base):
+		# then tad itself canonicalizes
+		if [ -f Makefile ] && make -n canon >/dev/null 2>&1; then
 			PATH="$bin:$PATH" make canon >/dev/null
 		else
 			"$bin/tad" canon >/dev/null
@@ -70,7 +71,7 @@ for r in $repos; do
 		if land >/dev/null 2>&1; then echo "$r: tad $pin -> $latest, landed ($n files)"; else echo "$r: tad $latest refused by land or its checks; build/tad-$latest stays only as the pull request land opened, if it got that far" >&2; exit 1; fi
 	)
 	# shellcheck disable=SC2181 # an if around the subshell would turn its set -e off
-	[ $? -eq 0 ] || failed=1
+	[ $? -eq 0 ] || { echo "$r: the move to tad $latest stopped (the lines above say where)" >&2; failed=1; }
 	set -e
 done
 exit $failed
