@@ -37,12 +37,22 @@ dependencies = [
 ]
 
 [[package]]
-name = "argenv-resolve"
-version = "0.4.0"
+name = "argenv"
+version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f3afb7c62f9041212e82acf5ccc4c250c6b3baeb54cfa4c971fcd11c025244c4"
+checksum = "4b48bf55dfd7e6f16011d662f46d399bacdb97e652e954fae7cc5059716d376b"
 dependencies = [
- "argenv",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "argenv-resolve"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e9654c4997009d259c542bf2afb79493da4d205100918a83fac3c2c963aa106c"
+dependencies = [
+ "argenv 0.6.1",
  "serde",
  "serde_json",
 ]
@@ -537,7 +547,7 @@ name = "tad"
 version = "0.19.1"
 dependencies = [
  "anyhow",
- "argenv",
+ "argenv 0.4.0",
  "argenv-resolve",
  "regex",
  "rusqlite",
