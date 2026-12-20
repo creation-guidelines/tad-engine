@@ -13,6 +13,7 @@ pub mod style;
 use crate::base::Base;
 use crate::sql::{DuckDb, Parsed, SqlParser};
 use crate::statements::Kind;
+use crate::whole::write_whole;
 use anyhow::{bail, Context, Result};
 use formatter::SqlFormatter;
 use std::cell::OnceCell;
@@ -314,21 +315,6 @@ fn header(text: &str) -> Vec<&str> {
     text.lines()
         .take_while(|l| l.trim_start().starts_with("--"))
         .collect()
-}
-
-/// Writes `text` over `file` whole: to a file beside it, which takes the permissions of `file`, then
-/// renamed into place - a reader sees the old file or the new, never half.
-fn write_whole(file: &Path, text: &str) -> Result<()> {
-    let name = file.file_name().context("a file's name")?.to_string_lossy();
-    let beside = file.with_file_name(format!(".{name}.tad-fmt-{}", std::process::id()));
-    std::fs::write(&beside, text)?;
-    let placed = std::fs::metadata(file)
-        .and_then(|m| std::fs::set_permissions(&beside, m.permissions()))
-        .and_then(|()| std::fs::rename(&beside, file));
-    if placed.is_err() {
-        let _ = std::fs::remove_file(&beside);
-    }
-    Ok(placed?)
 }
 
 #[cfg(test)]

@@ -5,7 +5,8 @@
 //! anything the translation does not recognise is refused, never dropped.
 //!
 //! The library, by purpose: `declaration` says what a base is; `check` and `rules` hold its rows to
-//! it; `edit` changes rows only where every rule still holds; `rows` reads and writes the files;
+//! it; `edit` changes rows only where every rule still holds; `rows` is the one reader and the one writer
+//! of a table's file, `whole` the one way a file is written (whole, then renamed into place);
 //! `from_sql` translates a schema in SQL; `calendar` gives the day; `tools` is
 //! where tad keeps and installs the tools it runs, below the modules that name them; `base` says where a
 //! base keeps its files, once; `contract` declares tad's command line, which the library reads where it must
@@ -27,6 +28,7 @@ mod from_sql;
 mod rows;
 mod rules;
 mod tools;
+mod whole;
 
 pub use calendar::today;
 pub use check::{check, check_row};

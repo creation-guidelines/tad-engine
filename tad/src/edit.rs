@@ -3,7 +3,8 @@ use crate::base::table_file;
 use crate::calendar::today;
 use crate::check::check;
 use crate::declaration::{Declaration, Field};
-use crate::rows::{parse_rows, read_text, text, write_rows};
+use crate::rows::{text, write_rows, Rows};
+use crate::whole::write_whole;
 use anyhow::{bail, Context, Result};
 use serde_json::Value;
 use std::path::Path;
@@ -22,10 +23,11 @@ pub fn canon(dir: &Path, d: &Declaration) -> Result<Vec<String>> {
     let mut changed = Vec::new();
     for (name, t) in &d.tables {
         let file = table_file(dir, name);
-        if !file.exists() {
+        // a table with no file has nothing to rewrite
+        let Some(rows) = Rows::read(&file)? else {
             continue;
-        }
-        if write_rows(&file, t, &parse_rows(&file)?)? {
+        };
+        if write_rows(&file, t, &rows.strict_in(&file)?)? {
             changed.push(name.clone());
         }
     }
@@ -52,8 +54,10 @@ pub fn set(
         );
     }
     let file = table_file(dir, table);
-    let old = read_text(&file)?;
-    let mut rows = parse_rows(&file)?;
+    // a table with no file yet is one with no rows, made by this set
+    let read = Rows::read_or_empty(&file)?;
+    let old = read.text().to_string();
+    let mut rows = read.strict_in(&file)?;
     let pos = rows.iter().position(|r| {
         t.key
             .iter()
@@ -106,7 +110,7 @@ pub fn set(
     write_rows(&file, t, &rows)?;
     let (_, problems) = check(dir, d)?;
     if !problems.is_empty() {
-        std::fs::write(&file, old)?;
+        write_whole(&file, old)?;
         bail!(
             "nothing changed - this would break {} rule(s):\n{}",
             problems.len(),
