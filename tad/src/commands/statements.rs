@@ -1,27 +1,26 @@
 //! `tad statements [queries|records]`: the named statements this place keeps.
 use crate::reply::Reply;
 use anyhow::Result;
-use std::path::Path;
+use tad::base::Base;
 use tad::statements::{self, Kind};
 
-pub fn run(tables: &Path, kind: Option<Kind>) -> Result<Reply> {
-    let root = statements::root_of(tables);
+pub fn run(base: &Base, kind: Option<Kind>) -> Result<Reply> {
     let mut text = String::new();
     match kind {
         Some(kind) => {
-            for n in statements::names(&root, kind) {
+            for n in statements::names_in(base, kind) {
                 text.push_str(&format!("{n}\n"));
             }
         }
         None => {
             for kind in Kind::ALL {
-                let names = statements::names(&root, kind);
+                let names = statements::names_in(base, kind);
                 if names.is_empty() {
                     continue;
                 }
                 text.push_str(&format!("{}/\n", kind.folder()));
                 for n in names {
-                    match statements::load(&root, kind, &n) {
+                    match statements::load_in(base, kind, &n) {
                         Ok(s) => text.push_str(&format!("  {}\n", s.usage())),
                         Err(e) => text.push_str(&format!("  {n}  - does not read: {e:#}\n")),
                     }

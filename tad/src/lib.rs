@@ -7,9 +7,11 @@
 //! The library, by purpose: `declaration` says what a base is; `check` and `rules` hold its rows to
 //! it; `edit` changes rows only where every rule still holds; `rows` reads and writes the files;
 //! `from_sql` translates a schema in SQL; `calendar` gives the day; `tools` is
-//! where tad keeps and installs the tools it runs, below the modules that name them. Everything is
-//! re-exported here.
+//! where tad keeps and installs the tools it runs, below the modules that name them; `base` says where a
+//! base keeps its files, once; `contract` declares tad's command line, which the library reads where it must
+//! (the words a statement's parameter may not take). Everything is re-exported here.
 pub mod base;
+pub mod contract;
 pub mod export;
 pub mod fmt;
 pub mod init;

@@ -3,6 +3,7 @@
 //! tad's canonical form and checks - a query changes nothing; a change is kept only if every rule
 //! still holds. The engine is whatever answers `SqlEngine`: today DuckDB's standalone binary,
 //! which tad installs for itself: its pin is written here, the installing steps are `tools`'.
+use crate::base::table_file;
 use crate::tools::{download, home, installed, place, run_program, Scratch};
 use crate::{canonical_line, check, Declaration, Table};
 use anyhow::{bail, Context, Result};
@@ -286,7 +287,7 @@ pub(crate) fn load_script_keyed(
             name(table),
             columns.join(", ")
         ));
-        let file = dir.join(format!("{table}.json"));
+        let file = table_file(dir, table);
         if std::fs::metadata(&file)
             .map(|m| m.len() > 0)
             .unwrap_or(false)
@@ -299,7 +300,7 @@ pub(crate) fn load_script_keyed(
             s.push_str(&format!(
                 "INSERT INTO {} SELECT * FROM read_json({}, format = 'newline_delimited', columns = {{{}}});\n",
                 name(table),
-                text(&named_by.join(format!("{table}.json")).to_string_lossy()),
+                text(&table_file(named_by, table).to_string_lossy()),
                 spec.join(", ")
             ));
         }
@@ -391,7 +392,7 @@ fn run(
         script.push_str(&format!(
             "COPY {} TO {} (FORMAT json);\n",
             name(table),
-            text(&scratch.join(&format!("{table}.json")).to_string_lossy())
+            text(&table_file(scratch.path(), table).to_string_lossy())
         ));
     }
     let printed = engine.run(&script, format)?;
@@ -416,11 +417,6 @@ impl CallFolder {
     fn path(&self) -> &Path {
         &self.0
     }
-
-    /// A path of `name` in the folder.
-    fn join(&self, name: &str) -> PathBuf {
-        self.0.join(name)
-    }
 }
 
 impl Drop for CallFolder {
@@ -438,10 +434,9 @@ fn keep(
 ) -> Result<Outcome> {
     let mut changes: Vec<(String, PathBuf, String, String)> = Vec::new();
     for (table, t) in &d.tables {
-        let file = dir.join(format!("{table}.json"));
+        let file = table_file(dir, table);
         let old = std::fs::read_to_string(&file).unwrap_or_default();
-        let back =
-            std::fs::read_to_string(scratch.join(format!("{table}.json"))).unwrap_or_default();
+        let back = std::fs::read_to_string(table_file(scratch, table)).unwrap_or_default();
         let new = canonical_text(t, &back, true)
             .with_context(|| format!("{table}: what the engine gave back"))?;
         let was = canonical_text(t, &old, false).with_context(|| format!("{table}: its file"))?;
@@ -456,8 +451,9 @@ fn keep(
     if !may_change && !changes.is_empty() {
         let names: Vec<&str> = changes.iter().map(|(t, ..)| t.as_str()).collect();
         bail!(
-            "nothing changed - a query reads, and this one would change {}: what writes is a record (records/)",
-            names.join(", ")
+            "nothing changed - a query reads, and this one would change {}: what writes is a record ({}/)",
+            names.join(", "),
+            crate::base::RECORDS_DIR
         );
     }
     for (_, file, _, new) in &changes {
@@ -728,7 +724,7 @@ fields = [{ name = "id", type = "string", required = true }, { name = "text", ty
                     for copy in copies {
                         let table = copy.split('"').nth(1).context("a table")?;
                         let to = copy.split('\'').nth(1).context("a path")?;
-                        std::fs::copy(from.join(format!("{table}.json")), to)?;
+                        std::fs::copy(table_file(from, table), to)?;
                     }
                     Ok("printed\n".into())
                 }

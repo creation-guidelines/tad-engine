@@ -5,7 +5,6 @@
 //! exit code (`Finished::end`).
 mod by_hand;
 mod commands;
-mod contract;
 mod invocation;
 mod reply;
 

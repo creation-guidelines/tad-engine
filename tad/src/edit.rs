@@ -1,4 +1,5 @@
 //! The edits of a base's rows - canonical rewriting and the checked setting of one row - each kept only when every rule holds.
+use crate::base::table_file;
 use crate::calendar::today;
 use crate::check::check;
 use crate::declaration::{Declaration, Field};
@@ -20,7 +21,7 @@ pub fn canon(dir: &Path, d: &Declaration) -> Result<Vec<String>> {
     }
     let mut changed = Vec::new();
     for (name, t) in &d.tables {
-        let file = dir.join(format!("{name}.json"));
+        let file = table_file(dir, name);
         if !file.exists() {
             continue;
         }
@@ -50,7 +51,7 @@ pub fn set(
             t.key.join(", ")
         );
     }
-    let file = dir.join(format!("{table}.json"));
+    let file = table_file(dir, table);
     let old = std::fs::read_to_string(&file).unwrap_or_default();
     let mut rows = parse_rows(&file)?;
     let pos = rows.iter().position(|r| {

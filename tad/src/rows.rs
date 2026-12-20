@@ -1,4 +1,5 @@
 //! Rows as files of JSON lines, written in canonical form and read two ways: `rows_of` skips a line that is not a row, `parse_rows` refuses it.
+use crate::base::table_file;
 use crate::declaration::Table;
 use anyhow::{bail, Context, Result};
 use serde_json::Value;
@@ -52,7 +53,7 @@ pub(crate) fn parse_rows(file: &Path) -> Result<Vec<serde_json::Map<String, Valu
 }
 
 pub(crate) fn rows_of(dir: &Path, table: &str) -> Vec<serde_json::Map<String, Value>> {
-    std::fs::read_to_string(dir.join(format!("{table}.json")))
+    std::fs::read_to_string(table_file(dir, table))
         .unwrap_or_default()
         .lines()
         .filter_map(|l| match serde_json::from_str::<Value>(l) {

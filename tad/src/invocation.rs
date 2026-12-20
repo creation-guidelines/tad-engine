@@ -2,12 +2,13 @@
 //! each command exactly the inputs it takes (parse, don't validate). `parse` is the only reader of
 //! arguments and environment; what argenv cannot read is read in `by_hand`.
 use crate::by_hand::{self, ByHand, Given, Told, Top};
-use crate::contract::{Command, Contract};
 use crate::reply::Reply;
 use anyhow::{bail, Context, Result};
 use argenv_resolve::generate::Shell;
 use argenv_resolve::*;
 use std::path::PathBuf;
+use tad::base::Base;
+use tad::contract::{Command, Contract};
 use tad::statements::{self, Kind};
 use tad::view::EngineChoice;
 
@@ -27,20 +28,20 @@ pub enum Call {
         from_sql: String,
     },
     Check {
-        places: Places,
+        base: Base,
         declared: Declared,
     },
     Canon {
-        places: Places,
+        base: Base,
     },
     Set {
-        places: Places,
+        base: Base,
         table: String,
         key: Vec<String>,
         changes: Vec<(String, String)>,
     },
     Sql {
-        places: Places,
+        base: Base,
         tools: Tools,
         statement: SqlText,
         format: String,
@@ -48,17 +49,17 @@ pub enum Call {
     Query(NamedCall),
     Record(NamedCall),
     Fmt {
-        tables: PathBuf,
+        base: Base,
         sql_formatter: Option<PathBuf>,
         tools: Tools,
     },
     Statements {
-        tables: PathBuf,
+        base: Base,
         kind: Option<Kind>,
     },
     View(View),
     Export {
-        places: Places,
+        base: Base,
         tools: Tools,
         kind: tad::export::Kind,
         file: PathBuf,
@@ -72,12 +73,6 @@ pub enum Call {
     Man {
         date: String,
     },
-}
-
-/// Where the base keeps its declaration and its rows.
-pub struct Places {
-    pub tables: PathBuf,
-    pub data: PathBuf,
 }
 
 /// Where tad finds the tools it runs.
@@ -110,7 +105,7 @@ pub enum SqlText {
 pub struct NamedCall {
     pub statement: statements::Statement,
     pub params: Given,
-    pub places: Places,
+    pub base: Base,
     pub tools: Tools,
     pub format: String,
 }
@@ -118,13 +113,13 @@ pub struct NamedCall {
 /// `tad view`: build a static folder, or show one.
 pub enum View {
     Build {
-        places: Places,
+        base: Base,
         tad_home: Option<PathBuf>,
         engine: EngineChoice,
         out: PathBuf,
     },
     Serve {
-        places: Places,
+        base: Base,
         tad_home: Option<PathBuf>,
         engine: EngineChoice,
         /// The folder to show as it is; none: the base, built into a scratch folder.
@@ -145,17 +140,18 @@ pub fn parse(args: Vec<String>) -> Parsed {
 fn read(command: Command, args: Vec<String>) -> Result<Parsed> {
     let tables_given = by_hand::flag_value(&args, "tables");
     // with no --tables, the base is found from here: walking up, else tad.toml's base (empty: here)
-    let base = if tables_given.is_none() && Contract::TABLES.subcommands.contains(&command) {
+    let folder = if tables_given.is_none() && Contract::TABLES.subcommands.contains(&command) {
         let cwd = std::env::current_dir().context("reading the current folder")?;
         tad::base::find(&cwd)?.unwrap_or_default()
     } else {
         PathBuf::new()
     };
-    let tables = tables_given
-        .as_deref()
-        .map(PathBuf::from)
-        .unwrap_or_else(|| base.join("tables.toml"));
-    let by_hand = by_hand::read(command, args, &tables)?;
+    // the one place the layout is built from what was typed; every command is handed this
+    let base = match &tables_given {
+        Some(file) => Base::in_folder(&folder).with_tables_file(PathBuf::from(file)),
+        None => Base::in_folder(&folder),
+    };
+    let by_hand = by_hand::read(command, args, &base)?;
 
     let resolved = Invocation {
         args: &by_hand.args,
@@ -169,7 +165,6 @@ fn read(command: Command, args: Vec<String>) -> Result<Parsed> {
     let given = Reading {
         resolved: &resolved,
         base,
-        tables,
         tables_given: tables_given.is_some(),
     };
     Ok(match given.call(command, by_hand) {
@@ -178,11 +173,10 @@ fn read(command: Command, args: Vec<String>) -> Result<Parsed> {
     })
 }
 
-/// The resolved inputs, and the places derived from them.
+/// The resolved inputs, and the base derived from them (its tables folder, until `--data` names another).
 struct Reading<'a> {
     resolved: &'a Resolution,
-    base: PathBuf,
-    tables: PathBuf,
+    base: Base,
     tables_given: bool,
 }
 
@@ -206,11 +200,9 @@ impl Reading<'_> {
                     (false, Some(s)) => Declared::FromSql(s),
                     _ => Declared::InTables,
                 },
-                places: self.places(),
+                base: self.base(),
             },
-            Command::Canon => Call::Canon {
-                places: self.places(),
-            },
+            Command::Canon => Call::Canon { base: self.base() },
             Command::View => Call::View(self.view()?),
             Command::Export => self.export()?,
             Command::Engine => Call::Engine {
@@ -225,19 +217,19 @@ impl Reading<'_> {
                     (None, Some(f)) => SqlText::InFile(f),
                     _ => bail!("give a SQL statement, or --file FILE"),
                 },
-                places: self.places(),
+                base: self.base(),
                 tools: self.tools(),
                 format: self.rows_format(),
             },
             Command::Query => Call::Query(self.named(command, by_hand)?),
             Command::Record => Call::Record(self.named(command, by_hand)?),
             Command::Fmt => Call::Fmt {
-                tables: self.tables.clone(),
+                base: self.base.clone(),
                 sql_formatter: self.path(&Contract::TAD_SQL_FORMATTER),
                 tools: self.tools(),
             },
             Command::Statements => Call::Statements {
-                tables: self.tables.clone(),
+                base: self.base.clone(),
                 kind: self
                     .get(&Contract::KIND)
                     .map(|kind| Kind::from_folder(&kind).context("queries or records"))
@@ -261,7 +253,7 @@ impl Reading<'_> {
         let engine = self.get(&Contract::VIEW_ENGINE);
         let listen = self.get(&Contract::LISTEN);
         let choice = EngineChoice::parse(engine.as_deref())?;
-        let (places, tad_home) = (self.places(), self.path(&Contract::TAD_HOME));
+        let (base, tad_home) = (self.base(), self.path(&Contract::TAD_HOME));
         match self.get(&Contract::VIEW_ACTION).as_deref() {
             Some("build") => {
                 if listen.is_some() {
@@ -269,7 +261,7 @@ impl Reading<'_> {
                 }
                 Ok(View::Build {
                     out: out.context("view build needs a DIR")?,
-                    places,
+                    base,
                     tad_home,
                     engine: choice,
                 })
@@ -282,7 +274,7 @@ impl Reading<'_> {
                     );
                 }
                 Ok(View::Serve {
-                    places,
+                    base,
                     tad_home,
                     engine: choice,
                     folder: out,
@@ -303,7 +295,7 @@ impl Reading<'_> {
             .path(&Contract::EXPORT_FILE)
             .context("export needs a FILE to write")?;
         Ok(Call::Export {
-            places: self.places(),
+            base: self.base(),
             tools: self.tools(),
             kind,
             file,
@@ -319,7 +311,7 @@ impl Reading<'_> {
         Ok(NamedCall {
             statement,
             params,
-            places: self.places(),
+            base: self.base(),
             tools: self.tools(),
             format: self.rows_format(),
         })
@@ -346,19 +338,18 @@ impl Reading<'_> {
             changes.push((f.trim().to_string(), v.to_string()));
         }
         Ok(Call::Set {
-            places: self.places(),
+            base: self.base(),
             table,
             key,
             changes,
         })
     }
 
-    fn places(&self) -> Places {
-        Places {
-            tables: self.tables.clone(),
-            data: self
-                .path(&Contract::DATA)
-                .unwrap_or_else(|| self.base.join("data")),
+    /// The base, with its tables where `--data` says, else where the base keeps them.
+    fn base(&self) -> Base {
+        match self.path(&Contract::DATA) {
+            Some(dir) => self.base.clone().with_data_dir(dir),
+            None => self.base.clone(),
         }
     }
 

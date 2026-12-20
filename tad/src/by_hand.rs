@@ -16,11 +16,11 @@
 //!    itself; argenv has no pure form that returns the text and the verdict, so `Told` writes both from
 //!    `lint`'s findings. `Told` ignores `LintPolicy`: it takes each finding's default (strict) severity,
 //!    as `handle_problems` did.
-use crate::contract::{usage, Command};
 use crate::reply::Reply;
 use anyhow::{Context, Result};
 use argenv_resolve::{Finding, Severity};
-use std::path::Path;
+use tad::base::Base;
+use tad::contract::{usage, Command, HELP};
 use tad::statements::{self, Kind};
 
 /// What the first word asks for: tad's own answer, or a command and the arguments with its token in front.
@@ -53,7 +53,7 @@ pub fn top_level(mut args: Vec<String>) -> Top {
         return Top::Said(Reply::default().stdout(usage()));
     };
     match first.as_str() {
-        "-h" | "--help" | "help" => return Top::Said(Reply::default().stdout(usage())),
+        "-h" | "--help" | HELP => return Top::Said(Reply::default().stdout(usage())),
         "-V" | "--version" => {
             return Top::Said(
                 Reply::default().stdout(format!("tad {}\n", env!("CARGO_PKG_VERSION"))),
@@ -94,9 +94,9 @@ pub fn flag_value(args: &[String], flag: &str) -> Option<String> {
     })
 }
 
-/// Gaps 4 to 6: what argenv does not read for this command, taken out of its arguments; `tables` is where a
+/// Gaps 4 to 6: what argenv does not read for this command, taken out of its arguments; `base` is where a
 /// named statement is looked for.
-pub fn read(command: Command, mut args: Vec<String>, tables: &Path) -> Result<ByHand> {
+pub fn read(command: Command, mut args: Vec<String>, base: &Base) -> Result<ByHand> {
     let mut named = None;
     let mut sql_text = None;
     let mut repeated = Vec::new();
@@ -108,7 +108,7 @@ pub fn read(command: Command, mut args: Vec<String>, tables: &Path) -> Result<By
                 Kind::Record
             };
             if let Some(name) = args.get(1).filter(|n| !n.starts_with('-')) {
-                let s = statements::load(&statements::root_of(tables), kind, name)?;
+                let s = statements::load_in(base, kind, name)?;
                 let names: Vec<&str> = s.params.iter().map(|p| p.name.as_str()).collect();
                 let (rest, params) = split_params(&args, &names)?;
                 args = rest;

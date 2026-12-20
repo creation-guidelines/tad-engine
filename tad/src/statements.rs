@@ -18,32 +18,12 @@
 //! (comma-separated). A parameter is required unless it has `?` or a default. In the body, `$NAME`
 //! stands for the value, written by tad as a SQL literal of its type - never spliced as text - and
 //! never inside a quoted string or a comment.
+use crate::base::Base;
+pub use crate::base::Kind;
+use crate::contract::Command;
 use anyhow::{bail, Context, Result};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-
-/// Which kind of statement: it says the folder and whether it may change the data.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind {
-    Query,
-    Record,
-}
-
-impl Kind {
-    pub const ALL: [Kind; 2] = [Kind::Query, Kind::Record];
-
-    /// The folder a place keeps them in.
-    pub fn folder(self) -> &'static str {
-        match self {
-            Kind::Query => "queries",
-            Kind::Record => "records",
-        }
-    }
-
-    pub fn from_folder(folder: &str) -> Option<Kind> {
-        Kind::ALL.into_iter().find(|k| k.folder() == folder)
-    }
-}
 
 /// A parameter's type: the declaration's types, as SQL literals.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -111,8 +91,16 @@ pub struct Statement {
     pub body: String,
 }
 
-/// The words tad's own command line keeps for itself: a statement's parameter may not take one.
-pub const RESERVED: [&str; 4] = ["tables", "data", "format", "help"];
+/// The words tad's own command line keeps for itself: a statement's parameter may not take one. They are the
+/// flags the contract declares for `query` and `record` - read from it, never copied - and `help`.
+pub fn reserved() -> Vec<String> {
+    let mut words = crate::contract::flags_of(Command::Query);
+    words.extend(crate::contract::flags_of(Command::Record));
+    words.push(crate::contract::HELP.to_string());
+    words.sort();
+    words.dedup();
+    words
+}
 
 fn is_name(s: &str) -> bool {
     !s.is_empty()
@@ -121,17 +109,9 @@ fn is_name(s: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
 }
 
-/// The folder a place's statements are kept beside: the folder of its declaration.
-pub fn root_of(tables: &Path) -> PathBuf {
-    match tables.parent() {
-        Some(p) if !p.as_os_str().is_empty() => p.to_path_buf(),
-        _ => PathBuf::from("."),
-    }
-}
-
-/// The names of the statements of a kind, in order.
-pub fn names(root: &Path, kind: Kind) -> Vec<String> {
-    let mut v: Vec<String> = std::fs::read_dir(root.join(kind.folder()))
+/// The names of the statements of a kind the base keeps, in order.
+pub fn names_in(base: &Base, kind: Kind) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(base.statements_dir(kind))
         .map(|d| {
             d.filter_map(|e| e.ok())
                 .filter_map(|e| {
@@ -148,17 +128,17 @@ pub fn names(root: &Path, kind: Kind) -> Vec<String> {
 }
 
 /// Reads one statement by name.
-pub fn load(root: &Path, kind: Kind, name: &str) -> Result<Statement> {
-    let file = root.join(kind.folder()).join(format!("{name}.sql"));
+pub fn load_in(base: &Base, kind: Kind, name: &str) -> Result<Statement> {
+    let file = base.statements_dir(kind).join(format!("{name}.sql"));
     if !is_name(name) || !file.is_file() {
-        let have = names(root, kind);
+        let have = names_in(base, kind);
         bail!(
             "no {} named {name} in {}/ - {}",
             match kind {
                 Kind::Query => "query",
                 Kind::Record => "record",
             },
-            root.join(kind.folder()).display(),
+            base.statements_dir(kind).display(),
             if have.is_empty() {
                 "there are none".to_string()
             } else {
@@ -169,6 +149,36 @@ pub fn load(root: &Path, kind: Kind, name: &str) -> Result<Statement> {
     let text =
         std::fs::read_to_string(&file).with_context(|| format!("reading {}", file.display()))?;
     parse(kind, name, &text).with_context(|| format!("{}", file.display()))
+}
+
+/// The folder a place's statements are kept beside: the folder of its declaration.
+///
+/// Kept for callers on the old path-taking signature until tad backlog statements-path-wrappers-removed.
+#[deprecated(
+    note = "use tad::base::Base::in_folder(root) or Base::with_tables_file(tables), then Base::root()"
+)]
+pub fn root_of(tables: &Path) -> PathBuf {
+    Base::in_folder(Path::new(""))
+        .with_tables_file(tables.to_path_buf())
+        .root()
+}
+
+/// The names of the statements of a kind in the folder `root`, in order.
+///
+/// Kept for callers on the old path-taking signature until tad backlog statements-path-wrappers-removed.
+#[deprecated(note = "use tad::base::Base::in_folder(root) and statements::names_in(&base, kind)")]
+pub fn names(root: &Path, kind: Kind) -> Vec<String> {
+    names_in(&Base::in_folder(root), kind)
+}
+
+/// Reads one statement by name from the folder `root`.
+///
+/// Kept for callers on the old path-taking signature until tad backlog statements-path-wrappers-removed.
+#[deprecated(
+    note = "use tad::base::Base::in_folder(root) and statements::load_in(&base, kind, name)"
+)]
+pub fn load(root: &Path, kind: Kind, name: &str) -> Result<Statement> {
+    load_in(&Base::in_folder(root), kind, name)
 }
 
 /// Reads a statement's header and keeps its body.
@@ -199,8 +209,9 @@ pub fn parse(kind: Kind, name: &str, text: &str) -> Result<Statement> {
             }
         }
     }
+    let reserved = reserved();
     for (i, p) in params.iter().enumerate() {
-        if RESERVED.contains(&p.name.as_str()) {
+        if reserved.contains(&p.name) {
             bail!(
                 "--{} is tad's own word: name the parameter otherwise",
                 p.name
@@ -607,17 +618,79 @@ mod tests {
         std::fs::create_dir_all(root.join("queries")).unwrap();
         std::fs::write(root.join("queries/open-items.sql"), "-- open\nSELECT 1").unwrap();
         std::fs::write(root.join("queries/README.md"), "").unwrap();
-        assert_eq!(names(&root, Kind::Query), ["open-items"]);
-        assert!(names(&root, Kind::Record).is_empty());
+        let base = Base::in_folder(&root);
+        assert_eq!(names_in(&base, Kind::Query), ["open-items"]);
+        assert!(names_in(&base, Kind::Record).is_empty());
         assert_eq!(
-            load(&root, Kind::Query, "open-items").unwrap().summary,
+            load_in(&base, Kind::Query, "open-items").unwrap().summary,
             "open"
         );
-        assert!(load(&root, Kind::Query, "../x")
+        assert!(load_in(&base, Kind::Query, "../x")
             .unwrap_err()
             .to_string()
             .contains("there are: open-items"));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// What ikb calls at its pin (tad backlog statements-path-wrappers-removed): the old path-taking forms
+    /// answer exactly what the forms taking a base do.
+    #[test]
+    #[allow(deprecated)]
+    fn the_old_path_taking_forms_answer_what_the_base_forms_do() {
+        let root = std::env::temp_dir().join(format!("tad-statements-old-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("queries")).unwrap();
+        std::fs::create_dir_all(root.join("records")).unwrap();
+        std::fs::write(root.join("queries/open-items.sql"), "-- open\nSELECT 1").unwrap();
+        std::fs::write(
+            root.join("records/close.sql"),
+            "-- close\n-- --id string\nSELECT $id",
+        )
+        .unwrap();
+        let base = Base::in_folder(&root);
+        for kind in Kind::ALL {
+            assert_eq!(names(&root, kind), names_in(&base, kind));
+        }
+        for (kind, name) in [
+            (Kind::Query, "open-items"),
+            (Kind::Record, "close"),
+            (Kind::Query, "close"),
+            (Kind::Record, "../x"),
+        ] {
+            let (old, new) = (load(&root, kind, name), load_in(&base, kind, name));
+            match (old, new) {
+                (Ok(a), Ok(b)) => assert_eq!(
+                    (a.kind, a.name, a.summary, a.params, a.body),
+                    (b.kind, b.name, b.summary, b.params, b.body)
+                ),
+                (Err(a), Err(b)) => assert_eq!(format!("{a:#}"), format!("{b:#}")),
+                (a, b) => panic!("{kind:?} {name}: {:?} against {:?}", a.is_ok(), b.is_ok()),
+            }
+        }
         assert_eq!(root_of(Path::new("tables.toml")), PathBuf::from("."));
         assert_eq!(root_of(Path::new("a/tables.toml")), PathBuf::from("a"));
+        assert_eq!(
+            root_of(Path::new("a/other.toml")),
+            Base::in_folder(Path::new("a"))
+                .with_tables_file(PathBuf::from("a/other.toml"))
+                .root()
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn the_words_a_parameter_may_not_take_are_the_flags_the_contract_declares() {
+        // TAD_HOME and TAD_DUCKDB are environment alone: no flag, so no word to keep
+        assert_eq!(reserved(), ["data", "format", "help", "tables"]);
+        for word in reserved() {
+            let header = format!("-- q\n-- --{word} string\nSELECT 1");
+            assert!(
+                parse(Kind::Query, "q", &header)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("is tad's own word"),
+                "{word}"
+            );
+        }
     }
 }
