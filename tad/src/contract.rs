@@ -2,7 +2,66 @@
 //! the help, the shell completions and the man page all come from these declarations, so none of them
 //! can disagree with what tad accepts. A named statement's own parameters are not declared here: each
 //! statement declares them in its header, and tad reads them against it (see statements.rs).
+use argenv_resolve::generate::{self, Program};
 use argenv_resolve::*;
+
+pub const ABOUT: &str =
+    "An open, transparent, easily accessible database: text files in git, tables declared as data, every row checked";
+
+/// What `tad`, `tad help` and `tad --help` say: the commands and their one-line summaries.
+pub fn usage() -> String {
+    let mut s = format!(
+        "tad {}: {ABOUT}\n\nusage: tad COMMAND [...]   (tad man for the whole)\n\n",
+        env!("CARGO_PKG_VERSION")
+    );
+    for c in Command::ALL {
+        s.push_str(&format!("  {:<12} {}\n", c.token(), c.summary()));
+    }
+    s
+}
+
+/// The commands as the man page and the completions list them.
+pub fn commands() -> Vec<generate::Command<'static>> {
+    Command::ALL
+        .iter()
+        .map(|c| generate::Command {
+            name: c.token(),
+            summary: c.summary(),
+        })
+        .collect()
+}
+
+/// The program as the man page and the completions describe it.
+pub fn program<'a>(commands: &'a [generate::Command<'a>], date: &'a str) -> Program<'a> {
+    Program {
+        name: "tad",
+        version: env!("CARGO_PKG_VERSION"),
+        about: ABOUT,
+        commands,
+        exit_status: &[
+            ("0", "done"),
+            (
+                "1",
+                "the data does not check out, or a statement was refused - nothing was kept",
+            ),
+            ("2", "the invocation is wrong"),
+        ],
+        see_also: &["duckdb(1)", "git(1)"],
+        date,
+        asked: &[
+            generate::Asked {
+                command: "query",
+                position: 0,
+                ask: &["statements", "queries"],
+            },
+            generate::Asked {
+                command: "record",
+                position: 0,
+                ask: &["statements", "records"],
+            },
+        ],
+    }
+}
 
 /// Every command.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -82,15 +141,6 @@ impl Command {
             Command::Declare => "Translate a schema written in SQL into a declaration (TOML), refusing what it does not know",
             Command::Completions => "Print shell completions: bash, zsh, fish or nushell",
             Command::Man => "Print the man page",
-        }
-    }
-
-    /// The command a word names; `q` and `r` are short for query and record.
-    pub fn parse(token: &str) -> Option<Command> {
-        match token {
-            "q" => Some(Command::Query),
-            "r" => Some(Command::Record),
-            _ => Command::ALL.iter().copied().find(|c| c.token() == token),
         }
     }
 }
@@ -345,4 +395,16 @@ contract! {
         summary:     "The man page's date, so that it is reproducible (default: today)",
         ..Input::EMPTY
     };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The contract is declared once and must hold together: a check for this test, not for each run.
+    #[test]
+    fn the_contract_declares_no_problems() {
+        let problems = Contract::problems();
+        assert!(problems.is_empty(), "declaration errors: {problems:#?}");
+    }
 }
