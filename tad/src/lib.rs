@@ -6,7 +6,9 @@
 //!
 //! The library, by purpose: `declaration` says what a base is; `check` and `rules` hold its rows to
 //! it; `edit` changes rows only where every rule still holds; `rows` reads and writes the files;
-//! `from_sql` translates a schema in SQL; `calendar` gives the day. Everything is re-exported here.
+//! `from_sql` translates a schema in SQL; `calendar` gives the day; `tools` is
+//! where tad keeps and installs the tools it runs, below the modules that name them. Everything is
+//! re-exported here.
 pub mod base;
 pub mod export;
 pub mod fmt;
@@ -22,6 +24,7 @@ mod edit;
 mod from_sql;
 mod rows;
 mod rules;
+mod tools;
 
 pub use calendar::today;
 pub use check::{check, check_row};

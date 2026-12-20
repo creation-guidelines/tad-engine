@@ -5,9 +5,8 @@
 //! used), and copied from there into each folder built. The page's other way, the CDN, is the default: the
 //! engine is about 80 MB on disk, of which a reader's browser fetches one bundle, about 36 MB (decision
 //! 2026-12-11-tad-view-in-the-browser, backlog tad-view-engine-local).
-use crate::sql::{
-    download, home, sha256_of, Scratch, DUCKDB_WASM_CARRIES as WASM_CARRIES, DUCKDB_WASM_VERSION,
-};
+use crate::sql::{DUCKDB_WASM_CARRIES as WASM_CARRIES, DUCKDB_WASM_VERSION};
+use crate::tools::{download, home, sha256_of, Scratch};
 use anyhow::{bail, Context, Result};
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -220,7 +219,7 @@ pub fn files(from: &Path) -> Result<Vec<(String, Vec<u8>)>> {
             let path = from.join(&p.file);
             let bytes =
                 std::fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
-            if crate::sql::hex(Sha256::digest(&bytes).as_slice()) != p.sha256 {
+            if crate::tools::hex(Sha256::digest(&bytes).as_slice()) != p.sha256 {
                 bail!(
                     "{} is not the file pinned (its SHA-256 differs): remove it and build again",
                     path.display()
