@@ -11,8 +11,9 @@
 //!   tables or into an id that is not unique on its own.
 //! - A list is never a key, nor a field that holds several ids in one text (a comma-separated list): SQL
 //!   relates one value to one row.
+use crate::rows::parse_rows;
 use crate::sql::{load_script_keyed, SqlEngine};
-use crate::{name_field, parse_rows, Declaration, Table};
+use crate::{name_field, Declaration, Table};
 use anyhow::{bail, Context, Result};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
