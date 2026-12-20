@@ -4,8 +4,9 @@
 //! still holds. The engine is whatever answers `SqlEngine`: today DuckDB's standalone binary,
 //! which tad installs for itself: its pin is written here, the installing steps are `tools`'.
 use crate::base::table_file;
-use crate::rows::read_text;
+use crate::rows::Rows;
 use crate::tools::{download, home, installed, place, run_program, Scratch};
+use crate::whole::write_whole;
 use crate::{canonical_line, check, Declaration, Table};
 use anyhow::{bail, Context, Result};
 use serde_json::{Map, Value};
@@ -289,10 +290,7 @@ pub(crate) fn load_script_keyed(
             columns.join(", ")
         ));
         let file = table_file(dir, table);
-        if std::fs::metadata(&file)
-            .map(|m| m.len() > 0)
-            .unwrap_or(false)
-        {
+        if crate::rows::has_content(&file) {
             let spec: Vec<String> = t
                 .fields
                 .iter()
@@ -323,21 +321,16 @@ fn settle_numbers(t: &Table, row: &mut Map<String, Value>) {
     }
 }
 
-fn canonical_text(t: &Table, text: &str, settle: bool) -> Result<String> {
+fn canonical_text(t: &Table, rows: Vec<Map<String, Value>>, settle: bool) -> String {
     let mut out = String::new();
-    for l in text.lines().filter(|l| !l.trim().is_empty()) {
-        let Value::Object(mut row) =
-            serde_json::from_str::<Value>(l).context("a line is not a JSON object")?
-        else {
-            bail!("a line is not a JSON object");
-        };
+    for mut row in rows {
         if settle {
             settle_numbers(t, &mut row);
         }
         out.push_str(&canonical_line(t, &row));
         out.push('\n');
     }
-    Ok(out)
+    out
 }
 
 /// What a statement did: what the engine printed, and the tables it changed.
@@ -436,11 +429,23 @@ fn keep(
     let mut changes: Vec<(String, PathBuf, String, String)> = Vec::new();
     for (table, t) in &d.tables {
         let file = table_file(dir, table);
-        let old = read_text(&file)?;
-        let back = read_text(&table_file(scratch, table))?;
-        let new = canonical_text(t, &back, true)
-            .with_context(|| format!("{table}: what the engine gave back"))?;
-        let was = canonical_text(t, &old, false).with_context(|| format!("{table}: its file"))?;
+        // a table with no file is one with no rows, as one the engine gave back nothing of
+        let before = Rows::read_or_empty(&file)?;
+        let old = before.text().to_string();
+        let back = Rows::read_or_empty(&table_file(scratch, table))?;
+        let new = canonical_text(
+            t,
+            back.strict()
+                .with_context(|| format!("{table}: what the engine gave back"))?,
+            true,
+        );
+        let was = canonical_text(
+            t,
+            before
+                .strict()
+                .with_context(|| format!("{table}: its file"))?,
+            false,
+        );
         if new == was {
             continue;
         }
@@ -458,13 +463,13 @@ fn keep(
         );
     }
     for (_, file, _, new) in &changes {
-        std::fs::write(file, new).with_context(|| format!("writing {}", file.display()))?;
+        write_whole(file, new).with_context(|| format!("writing {}", file.display()))?;
     }
     if !changes.is_empty() {
         let (_, problems) = check(dir, d)?;
         if !problems.is_empty() {
             for (_, file, old, _) in &changes {
-                std::fs::write(file, old)?;
+                write_whole(file, old)?;
             }
             bail!(
                 "nothing changed - this would break {} rule(s):\n{}",
@@ -702,6 +707,28 @@ fields = [{ name = "id", type = "string", required = true }, { name = "text", ty
         );
         assert!(e.contains("items.json") && e.contains("valid UTF-8"), "{e}");
         assert_eq!(std::fs::read(dir.join("items.json")).unwrap(), not_text);
+    }
+
+    /// An engine's copy or a table's file with a line that is no row is named by its number.
+    #[test]
+    fn a_line_that_is_no_row_is_named_by_its_number() {
+        let (dir, d) = data();
+        let back = StandIn(
+            [
+                ("items", "{\"id\":\"a\"}\nnot json\n"),
+                ("notes", "{\"id\":\"n\",\"text\":\"kept as written\"}\n"),
+            ]
+            .into(),
+        );
+        let e = format!("{:#}", sql(&dir, &d, "SELECT 1", &back, "csv").unwrap_err());
+        assert_eq!(
+            e,
+            "items: what the engine gave back: line 2: not a JSON object"
+        );
+        std::fs::write(dir.join("items.json"), "{\"id\":\"a\"}\n[1]\n").unwrap();
+        let same = StandIn([("items", "{\"id\":\"a\"}\n")].into());
+        let e = format!("{:#}", sql(&dir, &d, "SELECT 1", &same, "csv").unwrap_err());
+        assert_eq!(e, "items: its file: line 2: not a JSON object");
     }
 
     #[test]

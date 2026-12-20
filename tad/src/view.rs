@@ -5,8 +5,10 @@
 //! kept in the binary. The page re-derives nothing: the script that fills the tables, the types, the
 //! links between tables, the named queries and how each parameter is given are all said by the manifest.
 use crate::base::{self, Base};
+use crate::rows::Rows;
 use crate::sql::{duckdb_type, load_script, DUCKDB_WASM_VERSION};
 use crate::statements::{self, Kind, Param, Statement, Type};
+use crate::whole::write_whole;
 use crate::{name_field, Declaration, Reference};
 use anyhow::{bail, Context, Result};
 use schemars::JsonSchema;
@@ -224,11 +226,10 @@ fn query_view(s: &Statement) -> Result<QueryView> {
     })
 }
 
-/// The rows a table's file holds: its non-blank lines, as the engine reads them.
+/// The rows a table's file holds: its non-blank lines, as the engine reads them; none where there is no
+/// file, or none that can be read.
 fn rows_in(file: &Path) -> usize {
-    std::fs::read_to_string(file)
-        .map(|t| t.lines().filter(|l| !l.trim().is_empty()).count())
-        .unwrap_or(0)
+    Rows::readable(file).map_or(0, |rows| rows.len())
 }
 
 /// The manifest of `base`, declared by `d`.
@@ -304,7 +305,7 @@ fn write_if_changed(path: &Path, bytes: &[u8]) -> Result<bool> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).with_context(|| format!("making {}", dir.display()))?;
     }
-    std::fs::write(path, bytes).with_context(|| format!("writing {}", path.display()))?;
+    write_whole(path, bytes).with_context(|| format!("writing {}", path.display()))?;
     Ok(true)
 }
 

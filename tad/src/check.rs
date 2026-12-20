@@ -1,6 +1,7 @@
 //! The rows of each table checked against its declaration: types, required fields, allowed values, patterns, ranges, keys.
 use crate::base::table_file;
 use crate::declaration::{Declaration, Table};
+use crate::rows::{Line, Rows};
 use crate::rules::check_rules;
 use anyhow::{Context, Result};
 use regex::Regex;
@@ -15,24 +16,24 @@ pub fn check(dir: &Path, d: &Declaration) -> Result<(usize, Vec<String>)> {
     let mut rows = 0;
     for (name, t) in &d.tables {
         let file = table_file(dir, name);
-        let Ok(text) = std::fs::read_to_string(&file) else {
+        // a table with no file, or one that cannot be read, has no rows to check
+        let Some(file_rows) = Rows::readable(&file) else {
             continue;
         };
         let patterns = patterns_of(t)
             .with_context(|| format!("{name}: a pattern is not a regular expression"))?;
         let mut keys: HashSet<String> = HashSet::new();
-        for (i, line) in text
-            .lines()
-            .enumerate()
-            .filter(|(_, l)| !l.trim().is_empty())
-        {
+        for line in file_rows.lines() {
             rows += 1;
-            let at = format!("{name}, line {}", i + 1);
-            let Ok(Value::Object(row)) = serde_json::from_str::<Value>(line) else {
-                problems.push(format!("{at}: not a JSON object"));
-                continue;
+            let (number, row) = match line {
+                Line::Row { number, row } => (*number, row),
+                Line::NotARow(bad) => {
+                    problems.push(format!("{name}, {bad}"));
+                    continue;
+                }
             };
-            for p in row_problems(t, &row, &patterns) {
+            let at = format!("{name}, line {number}");
+            for p in row_problems(t, row, &patterns) {
                 problems.push(format!("{at}: {p}"));
             }
             if !t.key.is_empty() {

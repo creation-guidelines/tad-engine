@@ -194,6 +194,55 @@ fn canon_leaves_a_canonical_file_byte_for_byte_and_rewrites_any_other() {
     b.run(&["canon"]).is("canonical already\n", "", 0);
 }
 
+fn names_in(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn a_write_leaves_no_file_beside_the_table() {
+    let b = Base::new("beside");
+    b.table("targets", "{ \"id\": \"a\" }\n");
+    b.run(&["canon"]).is("canonical now: targets\n", "", 0);
+    b.run(&["set", "targets", "--key", "z", "--set", "note=n"])
+        .is("added targets/z\n", "", 0);
+    b.run(&["set", "targets", "--key", "q", "--set", "id=x"])
+        .is("", "tad: id is part of the key, given by --key\n", 1);
+    assert_eq!(names_in(&b.0.join("data")), ["targets.json"]);
+    assert_eq!(
+        b.read("targets"),
+        "{\"id\":\"a\",\"note\":null}\n{\"id\":\"z\",\"note\":\"n\"}\n"
+    );
+}
+
+/// A table the process may not write (mode 0444) is refused, as it was when a table was written in place:
+/// writing it whole beside it and renaming would have replaced it. Not run as root, and says so.
+#[test]
+fn a_read_only_table_is_refused_and_left_as_it_was() {
+    let b = Base::new("read-only");
+    let before = "{ \"id\": \"a\" }\n";
+    b.table("targets", before);
+    std::fs::set_permissions(b.file("targets"), std::fs::Permissions::from_mode(0o444)).unwrap();
+    if std::fs::OpenOptions::new()
+        .write(true)
+        .open(b.file("targets"))
+        .is_ok()
+    {
+        eprintln!("SKIPPED: this process writes a file of mode 444 (it runs as root)");
+        return;
+    }
+    let said = "tad: writing data/targets.json: Permission denied (os error 13)\n";
+    b.run(&["canon"]).is("", said, 1);
+    b.run(&["set", "targets", "--key", "z", "--set", "note=n"])
+        .is("", said, 1);
+    assert_eq!(b.read("targets"), before);
+    assert_eq!(names_in(&b.0.join("data")), ["targets.json"]);
+}
+
 #[test]
 fn a_command_that_reads_a_table_strictly_names_the_line_that_is_no_row() {
     let b = Base::new("strict");
