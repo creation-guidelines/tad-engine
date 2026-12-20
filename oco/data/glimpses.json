@@ -87,3 +87,4 @@
 {"id":"g-20261220-095753","at":"2026-12-20T09:57:53Z","by":"b-ot-rttc--builder--our-tools--refactor-to-the-canon","kind":"docs","summary":"tad's remark map to the canon, 14 ranked, and a research record to write it","minutes":30,"load":3}
 {"id":"g-20261220-101932","at":"2026-12-20T10:19:32Z","by":"b-ot-rttc--builder--our-tools--refactor-to-the-canon","kind":"refactor","summary":"tad's lib.rs is its surface only: seven modules named for their purpose","minutes":60,"load":4}
 {"id":"g-20261220-104342","at":"2026-12-20T10:43:42Z","by":"b-ot-rttc--builder--our-tools--refactor-to-the-canon","kind":"refactor","summary":"tad's own installed tools are a module of their own; a query's folder has an owner","minutes":50,"load":4}
+{"id":"g-20261220-131401","at":"2026-12-20T13:14:01Z","by":"b-ot-rttc--builder--our-tools--refactor-to-the-canon","kind":"refactor","summary":"tad's main is the procedure: parse, one module per command, say the reply","minutes":90,"load":6}
