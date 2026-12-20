@@ -3,7 +3,7 @@ use crate::base::table_file;
 use crate::calendar::today;
 use crate::check::check;
 use crate::declaration::{Declaration, Field};
-use crate::rows::{parse_rows, text, write_rows};
+use crate::rows::{parse_rows, read_text, text, write_rows};
 use anyhow::{bail, Context, Result};
 use serde_json::Value;
 use std::path::Path;
@@ -52,7 +52,7 @@ pub fn set(
         );
     }
     let file = table_file(dir, table);
-    let old = std::fs::read_to_string(&file).unwrap_or_default();
+    let old = read_text(&file)?;
     let mut rows = parse_rows(&file)?;
     let pos = rows.iter().position(|r| {
         t.key

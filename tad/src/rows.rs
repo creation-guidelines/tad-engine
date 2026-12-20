@@ -28,7 +28,7 @@ pub(crate) fn write_rows(
     rows: &[serde_json::Map<String, Value>],
 ) -> Result<bool> {
     let new: String = rows.iter().map(|r| canonical_line(t, r) + "\n").collect();
-    let old = std::fs::read_to_string(file).unwrap_or_default();
+    let old = read_text(file)?;
     if new == old {
         return Ok(false);
     }
@@ -36,8 +36,20 @@ pub(crate) fn write_rows(
     Ok(true)
 }
 
+/// The text of a table's file: empty where there is no such file, which is a table with no rows. A file
+/// that is there and cannot be read (no right to it, not text, a folder) is an error - never read as empty,
+/// which a table written after it would then be written over (a `set` on a file that was not UTF-8 left the
+/// table as the one row, 2026-12-20).
+pub(crate) fn read_text(file: &Path) -> Result<String> {
+    match std::fs::read_to_string(file) {
+        Ok(text) => Ok(text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(e) => Err(e).with_context(|| format!("reading {}", file.display())),
+    }
+}
+
 pub(crate) fn parse_rows(file: &Path) -> Result<Vec<serde_json::Map<String, Value>>> {
-    let text = std::fs::read_to_string(file).unwrap_or_default();
+    let text = read_text(file)?;
     let mut rows = Vec::new();
     for (i, l) in text
         .lines()

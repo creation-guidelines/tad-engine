@@ -4,6 +4,7 @@
 //! still holds. The engine is whatever answers `SqlEngine`: today DuckDB's standalone binary,
 //! which tad installs for itself: its pin is written here, the installing steps are `tools`'.
 use crate::base::table_file;
+use crate::rows::read_text;
 use crate::tools::{download, home, installed, place, run_program, Scratch};
 use crate::{canonical_line, check, Declaration, Table};
 use anyhow::{bail, Context, Result};
@@ -435,8 +436,8 @@ fn keep(
     let mut changes: Vec<(String, PathBuf, String, String)> = Vec::new();
     for (table, t) in &d.tables {
         let file = table_file(dir, table);
-        let old = std::fs::read_to_string(&file).unwrap_or_default();
-        let back = std::fs::read_to_string(table_file(scratch, table)).unwrap_or_default();
+        let old = read_text(&file)?;
+        let back = read_text(&table_file(scratch, table))?;
         let new = canonical_text(t, &back, true)
             .with_context(|| format!("{table}: what the engine gave back"))?;
         let was = canonical_text(t, &old, false).with_context(|| format!("{table}: its file"))?;
@@ -676,6 +677,31 @@ fields = [{ name = "id", type = "string", required = true }, { name = "text", ty
                 .contains("\"mine\": 1"),
             "nothing was written"
         );
+    }
+
+    /// A table's file that is not text was read as empty, so that any change the engine gave back was "new"
+    /// and was written over it (2026-12-20): it is an error now, and the file is left as it was.
+    #[test]
+    fn a_table_file_that_cannot_be_read_is_an_error_and_never_written_over() {
+        let (dir, d) = data();
+        let not_text: &[u8] = b"{\"id\":\"a\",\"status\":\"open\"}\n\xff\xfe\n";
+        std::fs::write(dir.join("items.json"), not_text).unwrap();
+        let engine = StandIn(
+            [
+                (
+                    "items",
+                    "{\"id\":\"b\",\"status\":\"open\",\"size\":1,\"when\":\"2026-11-12\"}\n",
+                ),
+                ("notes", "{\"id\":\"n\",\"text\":\"kept as written\"}\n"),
+            ]
+            .into(),
+        );
+        let e = format!(
+            "{:#}",
+            sql(&dir, &d, "INSERT INTO items VALUES (1)", &engine, "csv").unwrap_err()
+        );
+        assert!(e.contains("items.json") && e.contains("valid UTF-8"), "{e}");
+        assert_eq!(std::fs::read(dir.join("items.json")).unwrap(), not_text);
     }
 
     #[test]
