@@ -2,12 +2,12 @@
 use crate::invocation::Tools;
 use crate::reply::Reply;
 use std::path::Path;
-use tad::statements;
+use tad::base::Base;
 
 /// Never refuses: what it says goes to stderr, and the run ends well.
-pub fn run(tables: &Path, sql_formatter: Option<&Path>, tools: &Tools) -> Reply {
+pub fn run(base: &Base, sql_formatter: Option<&Path>, tools: &Tools) -> Reply {
     tad::fmt::fmt(
-        &statements::root_of(tables),
+        base,
         sql_formatter,
         tools.duckdb.as_deref(),
         tools.tad_home.as_deref(),

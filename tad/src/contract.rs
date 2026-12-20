@@ -2,8 +2,23 @@
 //! the help, the shell completions and the man page all come from these declarations, so none of them
 //! can disagree with what tad accepts. A named statement's own parameters are not declared here: each
 //! statement declares them in its header, and tad reads them against it (see statements.rs).
+use crate::base::{QUERIES_DIR, RECORDS_DIR};
 use argenv_resolve::generate::{self, Program};
 use argenv_resolve::*;
+
+/// The word `tad help` answers to. argenv declares no help of its own, so the contract cannot list it (see
+/// by_hand.rs, gap 1): it is named here once, for the words a statement's parameter may not take.
+pub const HELP: &str = "help";
+
+/// The long flags `command` accepts, read from the declarations below: the input of every one that is scoped
+/// to the command, or to none, and has a `--flag` form.
+pub fn flags_of(command: Command) -> Vec<String> {
+    Contract::records()
+        .into_iter()
+        .filter(|r| r.subcommands.is_empty() || r.subcommands.iter().any(|s| s == command.token()))
+        .filter_map(|r| r.arg?.long)
+        .collect()
+}
 
 pub const ABOUT: &str =
     "An open, transparent, easily accessible database: text files in git, tables declared as data, every row checked";
@@ -52,12 +67,12 @@ pub fn program<'a>(commands: &'a [generate::Command<'a>], date: &'a str) -> Prog
             generate::Asked {
                 command: "query",
                 position: 0,
-                ask: &["statements", "queries"],
+                ask: &["statements", QUERIES_DIR],
             },
             generate::Asked {
                 command: "record",
                 position: 0,
-                ask: &["statements", "records"],
+                ask: &["statements", RECORDS_DIR],
             },
         ],
     }
@@ -290,7 +305,7 @@ contract! {
     KIND: String, Command = Input {
         key:         "kind",
         ty:          Type::Enum,
-        allowed:     &["queries", "records"],
+        allowed:     &[QUERIES_DIR, RECORDS_DIR],
         subcommands: &[Command::Statements],
         arg:         Some(Arg { value_name: "KIND", ..Arg::positional(0) }),
         summary:     "queries or records: their names alone, one a line (what completion asks)",

@@ -1,33 +1,34 @@
 //! `tad view build DIR` and `tad view serve [DIR]`: the base on the web.
 use super::{declaration, Finished};
-use crate::invocation::{Places, View};
+use crate::invocation::View;
 use crate::reply::Reply;
 use anyhow::Result;
 use std::path::Path;
+use tad::base::Base;
 use tad::view::serve::{Server, DEFAULT_LISTEN};
 use tad::view::EngineChoice;
 
 pub fn run(view: View) -> Result<Finished> {
     match view {
         View::Build {
-            places,
+            base,
             tad_home,
             engine,
             out,
         } => {
-            let built = build(&places, tad_home.as_deref(), engine, &out)?;
+            let built = build(&base, tad_home.as_deref(), engine, &out)?;
             Ok(Finished::Said(
                 Reply::default().stdout(format!("{built}\n")),
             ))
         }
         View::Serve {
-            places,
+            base,
             tad_home,
             engine,
             folder,
             listen,
         } => serve(
-            &places,
+            &base,
             tad_home.as_deref(),
             engine,
             folder,
@@ -39,7 +40,7 @@ pub fn run(view: View) -> Result<Finished> {
 /// Shows a folder: the one given as it is, else the base built into a scratch folder first (what the build
 /// says is for the person, on stderr: stdout is the address alone). The address is said, then the server runs.
 fn serve(
-    places: &Places,
+    base: &Base,
     tad_home: Option<&Path>,
     engine: EngineChoice,
     folder: Option<std::path::PathBuf>,
@@ -49,8 +50,8 @@ fn serve(
     let shown = match folder {
         Some(dir) => dir,
         None => {
-            let scratch = tad::view::scratch_folder(&places.tables, tad_home)?;
-            said = said.stderr(format!("{}\n", build(places, tad_home, engine, &scratch)?));
+            let scratch = tad::view::scratch_folder(base, tad_home)?;
+            said = said.stderr(format!("{}\n", build(base, tad_home, engine, &scratch)?));
             scratch
         }
     };
@@ -75,16 +76,10 @@ fn serve(
 }
 
 /// Builds the viewer in `out`; what it says of it.
-fn build(
-    places: &Places,
-    tad_home: Option<&Path>,
-    engine: EngineChoice,
-    out: &Path,
-) -> Result<String> {
+fn build(base: &Base, tad_home: Option<&Path>, engine: EngineChoice, out: &Path) -> Result<String> {
     let built = tad::view::build(
-        &places.tables,
-        &places.data,
-        &declaration(&places.tables)?,
+        base,
+        &declaration(base.tables_file())?,
         out,
         env!("CARGO_PKG_VERSION"),
         &engine.source(tad_home)?,

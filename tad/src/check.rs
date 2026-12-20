@@ -1,4 +1,5 @@
 //! The rows of each table checked against its declaration: types, required fields, allowed values, patterns, ranges, keys.
+use crate::base::table_file;
 use crate::declaration::{Declaration, Table};
 use crate::rules::check_rules;
 use anyhow::{Context, Result};
@@ -7,13 +8,13 @@ use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
-/// Every row of every declared table in `dir` (one `<table>.json` file of JSON lines each) checked
+/// Every row of every declared table in `dir` (one file of JSON lines each, named by [`table_file`]) checked
 /// against the declaration. Returns the problems found, each naming its table and row.
 pub fn check(dir: &Path, d: &Declaration) -> Result<(usize, Vec<String>)> {
     let mut problems = Vec::new();
     let mut rows = 0;
     for (name, t) in &d.tables {
-        let file = dir.join(format!("{name}.json"));
+        let file = table_file(dir, name);
         let Ok(text) = std::fs::read_to_string(&file) else {
             continue;
         };

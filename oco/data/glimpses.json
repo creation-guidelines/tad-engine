@@ -88,3 +88,4 @@
 {"id":"g-20261220-101932","at":"2026-12-20T10:19:32Z","by":"b-ot-rttc--builder--our-tools--refactor-to-the-canon","kind":"refactor","summary":"tad's lib.rs is its surface only: seven modules named for their purpose","minutes":60,"load":4}
 {"id":"g-20261220-104342","at":"2026-12-20T10:43:42Z","by":"b-ot-rttc--builder--our-tools--refactor-to-the-canon","kind":"refactor","summary":"tad's own installed tools are a module of their own; a query's folder has an owner","minutes":50,"load":4}
 {"id":"g-20261220-131401","at":"2026-12-20T13:14:01Z","by":"b-ot-rttc--builder--our-tools--refactor-to-the-canon","kind":"refactor","summary":"tad's main is the procedure: parse, one module per command, say the reply","minutes":90,"load":6}
+{"id":"g-20261220-141407","at":"2026-12-20T14:14:07Z","by":"b-ot-rttc--builder--our-tools--refactor-to-the-canon","kind":"refactor","summary":"a base's layout has one owner, base.rs; every module asks it","minutes":90,"load":5}

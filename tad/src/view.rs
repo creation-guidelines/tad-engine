@@ -4,6 +4,7 @@
 //! makes here from the declaration (`tad-view.json`), and the viewer itself (`index.html`, `view.js`),
 //! kept in the binary. The page re-derives nothing: the script that fills the tables, the types, the
 //! links between tables, the named queries and how each parameter is given are all said by the manifest.
+use crate::base::{self, Base};
 use crate::sql::{duckdb_type, load_script, DUCKDB_WASM_VERSION};
 use crate::statements::{self, Kind, Param, Statement, Type};
 use crate::{name_field, Declaration, Reference};
@@ -16,8 +17,11 @@ use std::path::{Component, Path, PathBuf};
 pub mod engine;
 pub mod serve;
 
-/// Where the folder keeps the tables' files, and what the load script names them by.
-const DATA_FOLDER: &str = "data";
+/// Where the built folder keeps the tables' files, and what the load script and the manifest name them by.
+/// This is the layout of the built folder, which the page reads - not the base's (`base::DATA_DIR`): the two
+/// are the same word today and are meant to move apart, so neither stands for the other. Only the name of
+/// each table's file is the base's own (`base::table_file_name`): the files are copied as they are.
+const BUILT_DATA_FOLDER: &str = "data";
 /// The manifest's name in the folder, and its schema's under schema/ at the repository's root.
 const MANIFEST_FILE: &str = "tad-view.json";
 pub const MANIFEST_SCHEMA_FILE: &str = "tad-view.schema.json";
@@ -33,9 +37,9 @@ CASE WHEN json_extract_string(j, '$.error') = 'false' THEN CASE WHEN json_array_
 ELSE coalesce(json_extract_string(j, '$.error_message'), 'the statement is not one that only reads') END AS why \
 FROM (SELECT json_serialize_sql(CAST(? AS VARCHAR)) AS j)";
 
-/// A table's file in the folder, relative to it.
-fn table_file(table: &str) -> String {
-    format!("{DATA_FOLDER}/{table}.json")
+/// A table's file in the built folder, relative to it.
+fn built_table_file(table: &str) -> String {
+    format!("{BUILT_DATA_FOLDER}/{}", base::table_file_name(table))
 }
 
 /// The schema of the manifest at tad's release `version`: raw GitHub at its tag, the first line of the file
@@ -227,14 +231,8 @@ fn rows_in(file: &Path) -> usize {
         .unwrap_or(0)
 }
 
-/// The manifest of the base declared by `d`, whose files are in `data` and whose named statements are
-/// beside `tables`, the declaration's own file.
-pub fn manifest(
-    tables: &Path,
-    data: &Path,
-    d: &Declaration,
-    engine: &EngineSource,
-) -> Result<Manifest> {
+/// The manifest of `base`, declared by `d`.
+pub fn manifest(base: &Base, d: &Declaration, engine: &EngineSource) -> Result<Manifest> {
     let mut views: Vec<TableView> = d
         .tables
         .iter()
@@ -242,8 +240,8 @@ pub fn manifest(
             name: name.clone(),
             key: t.key.clone(),
             name_field: name_field(&d.tables, name).to_string(),
-            file: table_file(name),
-            rows: rows_in(&data.join(format!("{name}.json"))),
+            file: built_table_file(name),
+            rows: rows_in(&base.table_file(name)),
             fields: t
                 .fields
                 .iter()
@@ -258,10 +256,9 @@ pub fn manifest(
         .collect();
     // stable: the about table, where there is one, ahead of the rest, which stay by name
     views.sort_by_key(|t| t.name != "about");
-    let root = statements::root_of(tables);
     let mut queries = BTreeMap::new();
-    for name in statements::names(&root, Kind::Query) {
-        let s = statements::load(&root, Kind::Query, &name)?;
+    for name in statements::names_in(base, Kind::Query) {
+        let s = statements::load_in(base, Kind::Query, &name)?;
         queries.insert(
             name.clone(),
             query_view(&s).with_context(|| format!("query {name}"))?,
@@ -280,7 +277,7 @@ pub fn manifest(
             },
             local: matches!(engine, EngineSource::Local(_)).then(engine::local),
         },
-        load: load_script(data, Path::new(DATA_FOLDER), d),
+        load: load_script(base.data_dir(), Path::new(BUILT_DATA_FOLDER), d),
         read_only: READ_ONLY_SQL.to_string(),
         tables: views,
         references: d.rules.references.clone(),
@@ -364,11 +361,11 @@ fn resolved(path: &Path) -> Result<PathBuf> {
 /// Refuses a folder the build would write over the base's own: the build copies the tables into
 /// `out/data` and writes the page beside it, so `out` may be neither the base's folder, nor its data
 /// folder or inside it, nor have `data` be that folder.
-fn refuse_the_bases_own_folders(tables: &Path, data: &Path, out: &Path) -> Result<()> {
-    let base = resolved(&statements::root_of(tables))?;
-    let data = resolved(data)?;
+fn refuse_the_bases_own_folders(base: &Base, out: &Path) -> Result<()> {
+    let root = resolved(&base.root())?;
+    let data = resolved(base.data_dir())?;
     let target = resolved(out)?;
-    if target == base {
+    if target == root {
         bail!(
             "{} is the base's own folder: build the viewer in a folder of its own (for one beside the data: tad view build _site)",
             out.display()
@@ -380,9 +377,9 @@ fn refuse_the_bases_own_folders(tables: &Path, data: &Path, out: &Path) -> Resul
             out.display()
         );
     }
-    if resolved(&out.join(DATA_FOLDER))? == data {
+    if resolved(&out.join(BUILT_DATA_FOLDER))? == data {
         bail!(
-            "{}/{DATA_FOLDER} is the base's data folder: the tables would be copied over themselves",
+            "{}/{BUILT_DATA_FOLDER} is the base's data folder: the tables would be copied over themselves",
             out.display()
         );
     }
@@ -403,7 +400,7 @@ fn left_by_the_last_build(out: &Path) -> Vec<String> {
         .filter_map(|t| t.get("file")?.as_str().map(str::to_string))
         .filter(|f| {
             let mut parts = Path::new(f).components();
-            parts.next() == Some(Component::Normal(DATA_FOLDER.as_ref()))
+            parts.next() == Some(Component::Normal(BUILT_DATA_FOLDER.as_ref()))
                 && matches!(parts.next(), Some(Component::Normal(_)))
                 && parts.next().is_none()
         })
@@ -458,15 +455,14 @@ fn clear_engine_folder(out: &Path, keep: &[String]) -> Vec<String> {
 /// older pin's files; all of it, for a build that takes the CDN). A folder that is the base's own is refused
 /// before anything is written.
 pub fn build(
-    tables: &Path,
-    data: &Path,
+    base: &Base,
     d: &Declaration,
     out: &Path,
     version: &str,
     engine: &EngineSource,
 ) -> Result<Built> {
-    refuse_the_bases_own_folders(tables, data, out)?;
-    let m = manifest(tables, data, d, engine)?;
+    refuse_the_bases_own_folders(base, out)?;
+    let m = manifest(base, d, engine)?;
     let before = left_by_the_last_build(out);
     let had_engine = engine_left_by_the_last_build(out);
     // everything to write is read, and the engine's files verified, before the first file is written: a
@@ -474,9 +470,9 @@ pub fn build(
     let mut files: Vec<(String, Vec<u8>)> = Vec::new();
     let mut kept = Vec::new();
     for t in d.tables.keys() {
-        let file = data.join(format!("{t}.json"));
+        let file = base.table_file(t);
         if file.is_file() {
-            let relative = table_file(t);
+            let relative = built_table_file(t);
             files.push((
                 relative.clone(),
                 std::fs::read(&file).with_context(|| format!("reading {}", file.display()))?,
@@ -523,12 +519,12 @@ pub fn build(
 /// the SHA-256 of where the base is, in a folder of tad's own under the user's TAD_HOME, which only the user
 /// can enter - never in a place others write, where they could read the data or swap the page. Built again in
 /// place by each run (which writes only what changed), so that runs leave one folder behind, not one each.
-pub fn scratch_folder(tables: &Path, tad_home: Option<&Path>) -> Result<PathBuf> {
+pub fn scratch_folder(base: &Base, tad_home: Option<&Path>) -> Result<PathBuf> {
     use sha2::{Digest, Sha256};
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
-    let base = resolved(&statements::root_of(tables))?;
-    let key = crate::tools::hex(Sha256::digest(base.as_os_str().as_bytes()).as_slice());
+    let root = resolved(&base.root())?;
+    let key = crate::tools::hex(Sha256::digest(root.as_os_str().as_bytes()).as_slice());
     let own = crate::tools::home(tad_home);
     std::fs::create_dir_all(&own).with_context(|| format!("making {}", own.display()))?;
     let folder = own.join("view");
@@ -592,8 +588,7 @@ fields = [{ name = "id", type = "string", required = true }]
         )
         .unwrap();
         let m = manifest(
-            &dir.join("tables.toml"),
-            &dir.join("data"),
+            &Base::in_folder(&dir),
             &declared(TABLES),
             &EngineSource::Cdn,
         )
@@ -630,8 +625,7 @@ fields = [{ name = "id", type = "string", required = true }]
         std::fs::write(dir.join("data/items.json"), "{\"id\":\"a\"}\n").unwrap();
         let d = declared(TABLES);
         let first = build(
-            &dir.join("tables.toml"),
-            &dir.join("data"),
+            &Base::in_folder(&dir),
             &d,
             &out,
             "0.0.0",
@@ -643,8 +637,7 @@ fields = [{ name = "id", type = "string", required = true }]
             ["data/items.json", "tad-view.json", "index.html", "view.js"]
         );
         let second = build(
-            &dir.join("tables.toml"),
-            &dir.join("data"),
+            &Base::in_folder(&dir),
             &d,
             &out,
             "0.0.0",
@@ -659,8 +652,7 @@ fields = [{ name = "id", type = "string", required = true }]
         // build did not list - another json, a readme - is not the build's to remove
         std::fs::write(dir.join("data/zebras.json"), "{\"id\":\"z\"}\n").unwrap();
         build(
-            &dir.join("tables.toml"),
-            &dir.join("data"),
+            &Base::in_folder(&dir),
             &d,
             &out,
             "0.0.0",
@@ -672,8 +664,7 @@ fields = [{ name = "id", type = "string", required = true }]
         std::fs::write(out.join("data/README.md"), "kept").unwrap();
         let fewer = declared(&TABLES.replace("[tables.zebras]", "[tables.zebras-no-more]"));
         let third = build(
-            &dir.join("tables.toml"),
-            &dir.join("data"),
+            &Base::in_folder(&dir),
             &fewer,
             &out,
             "0.0.0",
@@ -699,8 +690,8 @@ fields = [{ name = "id", type = "string", required = true }]
         let home = std::env::var_os("TAD_HOME").map(PathBuf::from);
         let local = EngineChoice::Local.source(home.as_deref()).unwrap();
         let d = declared(TABLES);
-        let (tables, data) = (dir.join("tables.toml"), dir.join("data"));
-        let first = build(&tables, &data, &d, &out, "0.0.0", &local).unwrap();
+        let base = Base::in_folder(&dir);
+        let first = build(&base, &d, &out, "0.0.0", &local).unwrap();
         assert!(
             first.written.contains(&"engine/duckdb.js".to_string()),
             "{first:?}"
@@ -715,7 +706,7 @@ fields = [{ name = "id", type = "string", required = true }]
         assert_eq!(m["engine"]["module"], "engine/duckdb.js");
         assert_eq!(m["engine"]["local"]["eh"]["wasm"], "engine/duckdb-eh.wasm");
         assert_eq!(m["engine"]["local"]["extensions"], "engine/extensions");
-        let again = build(&tables, &data, &d, &out, "0.0.0", &local).unwrap();
+        let again = build(&base, &d, &out, "0.0.0", &local).unwrap();
         assert!(
             again.written.is_empty() && again.removed.is_empty(),
             "{again:?}"
@@ -731,7 +722,7 @@ fields = [{ name = "id", type = "string", required = true }]
         .unwrap();
         std::fs::write(out.join("engine/duckdb-old.wasm"), "old").unwrap();
         std::fs::write(out.join("elsewhere.txt"), "kept").unwrap();
-        let newer = build(&tables, &data, &d, &out, "0.0.0", &local).unwrap();
+        let newer = build(&base, &d, &out, "0.0.0", &local).unwrap();
         assert_eq!(
             newer.removed,
             [
@@ -744,7 +735,7 @@ fields = [{ name = "id", type = "string", required = true }]
         assert!(newer.written.is_empty(), "{newer:?}");
         assert!(out.join("elsewhere.txt").is_file());
 
-        let cdn = build(&tables, &data, &d, &out, "0.0.0", &EngineSource::Cdn).unwrap();
+        let cdn = build(&base, &d, &out, "0.0.0", &EngineSource::Cdn).unwrap();
         assert_eq!(cdn.removed.len(), engine::paths().len(), "{cdn:?}");
         assert!(!out.join("engine").exists(), "an empty folder is left");
         assert!(out.join("elsewhere.txt").is_file() && out.join("data/items.json").is_file());
@@ -771,8 +762,7 @@ fields = [{ name = "id", type = "string", required = true }]
         }
         let out = dir.join("out");
         let e = build(
-            &dir.join("tables.toml"),
-            &dir.join("data"),
+            &Base::in_folder(&dir),
             &declared(TABLES),
             &out,
             "0.0.0",
@@ -791,7 +781,8 @@ fields = [{ name = "id", type = "string", required = true }]
         use std::os::unix::fs::PermissionsExt;
         let dir = folder("scratch");
         let home = dir.join("home");
-        let (one, other) = (dir.join("tables.toml"), dir.join("data/tables.toml"));
+        let one = Base::in_folder(&dir);
+        let other = Base::in_folder(&dir).with_tables_file(dir.join("data/tables.toml"));
         let at = scratch_folder(&one, Some(&home)).unwrap();
         assert_eq!(at.parent().unwrap(), home.join("view"));
         let name = at.file_name().unwrap().to_str().unwrap();
@@ -824,7 +815,6 @@ fields = [{ name = "id", type = "string", required = true }]
         std::fs::write(data.join("items.json"), "{\"id\":\"a\"}\n").unwrap();
         std::fs::write(data.join("stray.json"), "{\"id\":\"s\"}\n").unwrap();
         let d = declared(TABLES);
-        let tables = dir.join("tables.toml");
         let elsewhere = dir.join("elsewhere");
         std::fs::create_dir_all(elsewhere.join("inner")).unwrap();
         #[cfg(unix)]
@@ -850,7 +840,8 @@ fields = [{ name = "id", type = "string", required = true }]
                 data.clone(),
             ),
         ] {
-            let e = build(&tables, &data_given, &d, &out, "0.0.0", &EngineSource::Cdn).unwrap_err();
+            let base = Base::in_folder(&dir).with_data_dir(data_given);
+            let e = build(&base, &d, &out, "0.0.0", &EngineSource::Cdn).unwrap_err();
             assert!(format!("{e}").contains("base"), "{what}: {e}");
         }
         // nothing was written, nothing removed

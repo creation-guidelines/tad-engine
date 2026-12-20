@@ -11,6 +11,7 @@
 //!   tables or into an id that is not unique on its own.
 //! - A list is never a key, nor a field that holds several ids in one text (a comma-separated list): SQL
 //!   relates one value to one row.
+use crate::base::table_file;
 use crate::rows::parse_rows;
 use crate::sql::{load_script_keyed, SqlEngine};
 use crate::{name_field, Declaration, Table};
@@ -259,7 +260,7 @@ fn replace(partial: &Path, file: &Path, kind: Kind) -> Result<()> {
 fn rows_in(dir: &Path, d: &Declaration) -> Result<usize> {
     let mut n = 0;
     for table in d.tables.keys() {
-        n += parse_rows(&dir.join(format!("{table}.json")))?.len();
+        n += parse_rows(&table_file(dir, table))?.len();
     }
     Ok(n)
 }
@@ -367,7 +368,7 @@ fn write_sqlite(dir: &Path, d: &Declaration, foreign: &[ForeignKey], file: &Path
             quoted(table),
             columns.join(", ")
         ))?;
-        let file = dir.join(format!("{table}.json"));
+        let file = table_file(dir, table);
         for (i, row) in parse_rows(&file)?.iter().enumerate() {
             let values = t.fields.iter().map(|f| sqlite_value(row.get(&f.name)));
             insert

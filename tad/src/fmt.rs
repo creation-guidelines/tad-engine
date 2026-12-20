@@ -10,6 +10,7 @@ pub mod concat;
 pub mod formatter;
 pub mod style;
 
+use crate::base::Base;
 use crate::sql::{DuckDb, Parsed, SqlParser};
 use crate::statements::Kind;
 use anyhow::{bail, Context, Result};
@@ -49,11 +50,11 @@ impl Display for Said {
     }
 }
 
-/// Lays out the .sql files of the base at `base` (the folder of its declaration), and says what it did.
+/// Lays out the .sql files of `base`'s statements, and says what it did.
 /// `formatter` is the binary TAD_SQL_FORMATTER names, `duckdb` the one TAD_DUCKDB names, `tad_home` where tad
 /// keeps what it installs, `version` tad's own (the style file names the schema of its release).
 pub fn fmt(
-    base: &Path,
+    base: &Base,
     formatter: Option<&Path>,
     duckdb: Option<&Path>,
     tad_home: Option<&Path>,
@@ -106,11 +107,11 @@ impl SqlParser for DuckDbWhenNeeded<'_> {
 }
 
 /// The folders of the base that hold statements and have a .sql in them, with those files.
-fn folders_with_sql(base: &Path) -> Vec<Folder> {
+fn folders_with_sql(base: &Base) -> Vec<Folder> {
     Kind::ALL
         .iter()
         .map(|&kind| {
-            let dir = base.join(kind.folder());
+            let dir = base.statements_dir(kind);
             Folder {
                 kind,
                 files: sql_files(&dir),

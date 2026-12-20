@@ -2,6 +2,7 @@
 use crate::reply::Reply;
 use anyhow::Result;
 use std::path::Path;
+use tad::base::TABLES_FILE;
 
 pub fn run(dir: &Path) -> Result<Reply> {
     let written = tad::init::init(dir, env!("CARGO_PKG_VERSION"))?;
@@ -16,7 +17,7 @@ pub fn run(dir: &Path) -> Result<Reply> {
         Ok(None) => said,
         Err(e) => return Ok(said.failed(&e)),
     };
-    Ok(said.stdout(
-        "next: declare its tables in tables.toml; after each change tad canon; commit it all\n",
-    ))
+    Ok(said.stdout(format!(
+        "next: declare its tables in {TABLES_FILE}; after each change tad canon; commit it all\n"
+    )))
 }

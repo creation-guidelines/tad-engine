@@ -26,8 +26,8 @@ fn ask(
 ) -> Result<Reply> {
     let body = named.statement.bind(&named.params)?;
     let engine = named.tools.engine()?;
-    let d = declaration(&named.places.tables)?;
-    let said = run(&named.places.data, &d, &body, &engine, &named.format)
+    let d = declaration(named.base.tables_file())?;
+    let said = run(named.base.data_dir(), &d, &body, &engine, &named.format)
         .with_context(|| format!("{verb} {}", named.statement.name))?;
     Ok(outcome(&said))
 }

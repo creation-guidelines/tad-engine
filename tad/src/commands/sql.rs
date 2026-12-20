@@ -1,10 +1,11 @@
 //! `tad sql STATEMENT`: the data asked in SQL; a change is kept only if every rule still holds.
 use super::{declaration, outcome};
-use crate::invocation::{Places, SqlText, Tools};
+use crate::invocation::{SqlText, Tools};
 use crate::reply::Reply;
 use anyhow::{Context, Result};
+use tad::base::Base;
 
-pub fn run(places: &Places, tools: &Tools, statement: SqlText, format: &str) -> Result<Reply> {
+pub fn run(base: &Base, tools: &Tools, statement: SqlText, format: &str) -> Result<Reply> {
     let statement = match statement {
         SqlText::Given(s) => s,
         SqlText::InFile(f) => {
@@ -13,8 +14,8 @@ pub fn run(places: &Places, tools: &Tools, statement: SqlText, format: &str) -> 
     };
     let engine = tools.engine()?;
     let said = tad::sql::sql(
-        &places.data,
-        &declaration(&places.tables)?,
+        base.data_dir(),
+        &declaration(base.tables_file())?,
         &statement,
         &engine,
         format,

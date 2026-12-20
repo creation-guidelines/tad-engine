@@ -2,6 +2,7 @@
 //! declaration with no table yet, the folder of the tables, tad pinned to the release that started it
 //! (bin/install-tad.sh, its checksum checked) and the check CI runs. It took the place of
 //! text-as-data-template's scaffold (decision 2026-11-17-tad-init).
+use crate::base::{DATA_DIR, TABLES_FILE};
 use anyhow::{bail, Context, Result};
 use std::path::{Path, PathBuf};
 
@@ -25,7 +26,7 @@ pub enum Place {
 
 /// What a bare database is made of: where each file goes and what it holds; its tables.toml names, on its
 /// first line, the schema of the release that started it.
-pub fn files(version: &str) -> Vec<(Place, &'static str, String, bool)> {
+pub fn files(version: &str) -> Vec<(Place, String, String, bool)> {
     let tables = schema_from_types::named(
         schema_from_types::Format::Toml,
         include_str!("init/tables.toml"),
@@ -33,17 +34,22 @@ pub fn files(version: &str) -> Vec<(Place, &'static str, String, bool)> {
     )
     .expect("a TOML file takes a schema line");
     vec![
-        (Place::Base, "tables.toml", tables, false),
-        (Place::Base, "data/.gitkeep", String::new(), false),
+        (Place::Base, TABLES_FILE.to_string(), tables, false),
+        (
+            Place::Base,
+            format!("{DATA_DIR}/.gitkeep"),
+            String::new(),
+            false,
+        ),
         (
             Place::Root,
-            "bin/install-tad.sh",
+            "bin/install-tad.sh".to_string(),
             include_str!("init/install-tad.sh").replace("@VERSION@", version),
             true,
         ),
         (
             Place::Root,
-            ".github/workflows/tad.yml",
+            ".github/workflows/tad.yml".to_string(),
             include_str!("init/tad.yml").to_string(),
             false,
         ),
@@ -67,9 +73,7 @@ fn root_files_folder(dir: &Path) -> Result<PathBuf> {
     Ok(match crate::base::declared(&root)? {
         Some(named) if named == rel => root,
         // where the root holds a tables.toml, tad finds that base from the root, never this one
-        None if !root.join(crate::base::FILE).exists() && !root.join("tables.toml").exists() => {
-            root
-        }
+        None if !root.join(crate::base::FILE).exists() && !root.join(TABLES_FILE).exists() => root,
         _ => dir.to_path_buf(),
     })
 }
