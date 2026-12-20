@@ -528,8 +528,8 @@ pub fn scratch_folder(tables: &Path, tad_home: Option<&Path>) -> Result<PathBuf>
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
     let base = resolved(&statements::root_of(tables))?;
-    let key = crate::sql::hex(Sha256::digest(base.as_os_str().as_bytes()).as_slice());
-    let own = crate::sql::home(tad_home);
+    let key = crate::tools::hex(Sha256::digest(base.as_os_str().as_bytes()).as_slice());
+    let own = crate::tools::home(tad_home);
     std::fs::create_dir_all(&own).with_context(|| format!("making {}", own.display()))?;
     let folder = own.join("view");
     match std::fs::DirBuilder::new().mode(0o700).create(&folder) {

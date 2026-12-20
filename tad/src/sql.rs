@@ -1,7 +1,9 @@
 //! Asking the data in SQL: the third way into a tad dataset, beside its files and text tools. The
 //! declared tables are loaded into a SQL engine, the statement runs, and the tables come back through
 //! tad's canonical form and checks - a query changes nothing; a change is kept only if every rule
-//! still holds. The engine is whatever answers `SqlEngine`: today DuckDB's standalone binary.
+//! still holds. The engine is whatever answers `SqlEngine`: today DuckDB's standalone binary,
+//! which tad installs for itself: its pin is written here, the installing steps are `tools`'.
+use crate::tools::{download, home, installed, place, run_program, Scratch};
 use crate::{canonical_line, check, Declaration, Table};
 use anyhow::{bail, Context, Result};
 use serde_json::{Map, Value};
@@ -41,76 +43,11 @@ const DUCKDB_ARCHIVES: [(&str, &str, &str); 2] = [
     ),
 ];
 
-/// Where tad keeps what it installs for itself: `tad_home` (the contract's TAD_HOME), else the user's data
-/// folder - the platform's XDG_DATA_HOME and HOME, which no contract declares as its own.
-pub(crate) fn home(tad_home: Option<&Path>) -> PathBuf {
-    if let Some(h) = tad_home {
-        return h.to_path_buf();
-    }
-    if let Some(x) = std::env::var_os("XDG_DATA_HOME").filter(|x| !x.is_empty()) {
-        return PathBuf::from(x).join("tad");
-    }
-    PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/share/tad")
-}
-
 /// Where tad's own DuckDB lives once installed, under `tad_home` (see [`home`]).
 pub fn engine_path(tad_home: Option<&Path>) -> PathBuf {
     home(tad_home)
         .join(format!("duckdb-{DUCKDB_VERSION}"))
         .join("duckdb")
-}
-
-pub(crate) fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
-pub(crate) fn sha256_of(path: &Path) -> Result<String> {
-    use sha2::{Digest, Sha256};
-    Ok(hex(Sha256::digest(
-        std::fs::read(path).with_context(|| format!("reading {}", path.display()))?,
-    )
-    .as_slice()))
-}
-
-/// The file beside the installed binary that holds the binary's own SHA-256, written when it was
-/// installed: what tells a whole install from a partial one.
-fn binary_fingerprint_path(binary: &Path) -> PathBuf {
-    binary.with_extension("sha256")
-}
-
-/// Whether `binary` is a whole install: it is there, and its SHA-256 is the one written beside it
-/// when it was installed.
-pub(crate) fn installed(binary: &Path) -> bool {
-    let Ok(written) = std::fs::read_to_string(binary_fingerprint_path(binary)) else {
-        return false;
-    };
-    sha256_of(binary).is_ok_and(|got| got == written.trim())
-}
-
-/// A folder of one run's own beside tad's DuckDB, removed when the run is done with it - so that
-/// runs installing at once never write the same file (backlog engine-install-race).
-pub(crate) struct Scratch(PathBuf);
-
-impl Scratch {
-    pub(crate) fn new(beside: &Path) -> Result<Scratch> {
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos());
-        let dir = beside.join(format!(".install-{}-{nanos}", std::process::id()));
-        std::fs::create_dir(&dir).with_context(|| format!("making {}", dir.display()))?;
-        Ok(Scratch(dir))
-    }
-
-    /// A path of `name` in the folder.
-    pub(crate) fn join(&self, name: &str) -> PathBuf {
-        self.0.join(name)
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
 }
 
 /// Installs DuckDB's pinned standalone binary for this machine into tad's own folder - nothing when a
@@ -129,7 +66,7 @@ pub fn install_engine(tad_home: Option<&Path>) -> Result<PathBuf> {
     let dir = path.parent().context("tad's folder")?.to_path_buf();
     std::fs::create_dir_all(&dir)?;
     let scratch = Scratch::new(&dir)?;
-    let archive = scratch.0.join("duckdb.zip");
+    let archive = scratch.join("duckdb.zip");
     let url = format!("https://github.com/duckdb/duckdb/releases/download/v{DUCKDB_VERSION}/duckdb_cli-linux-{arch}.zip");
     download("DuckDB", &url, &archive, fingerprint)?;
     run_program(
@@ -140,68 +77,15 @@ pub fn install_engine(tad_home: Option<&Path>) -> Result<PathBuf> {
             "-o",
             &archive.to_string_lossy(),
             "-d",
-            &scratch.0.to_string_lossy(),
+            &scratch.path().to_string_lossy(),
         ],
     )?;
-    let unpacked = scratch.0.join("duckdb");
+    let unpacked = scratch.join("duckdb");
     if !unpacked.is_file() {
         bail!("the archive held no duckdb");
     }
     place(&scratch, &unpacked, &path)?;
     Ok(path)
-}
-
-/// Runs a program that installing `what` needs, and fails when it cannot be started or fails.
-fn run_program(what: &str, program: &str, args: &[&str]) -> Result<()> {
-    let ok = std::process::Command::new(program)
-        .args(args)
-        .status()
-        .with_context(|| format!("{program} is needed to install {what}"))?
-        .success();
-    if !ok {
-        bail!("{program} failed");
-    }
-    Ok(())
-}
-
-/// Downloads `url` to `to` with curl and checks its SHA-256 against the pinned `fingerprint`: what is
-/// downloaded and does not match is never used (shared by every binary tad installs for itself).
-pub(crate) fn download(what: &str, url: &str, to: &Path, fingerprint: &str) -> Result<()> {
-    // a stalled network fails (after 30 s to connect, 10 minutes in all) rather than hangs
-    run_program(
-        what,
-        "curl",
-        &[
-            "-fsSL",
-            "--connect-timeout",
-            "30",
-            "--max-time",
-            "600",
-            "-o",
-            &to.to_string_lossy(),
-            url,
-        ],
-    )?;
-    if sha256_of(to)? != fingerprint {
-        bail!("{what}'s download does not match its pinned fingerprint - nothing installed");
-    }
-    Ok(())
-}
-
-/// Makes `unpacked` (in the run's `scratch`) executable and renames it into place at `path`, with its
-/// fingerprint beside it - the binary first, the fingerprint after: a run that reads between the two sees
-/// no whole install and installs again, never trusts a half one.
-pub(crate) fn place(scratch: &Scratch, unpacked: &Path, path: &Path) -> Result<()> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(unpacked, std::fs::Permissions::from_mode(0o755))?;
-    }
-    let written = scratch.0.join("fingerprint.sha256");
-    std::fs::write(&written, sha256_of(unpacked)?)?;
-    std::fs::rename(unpacked, path).with_context(|| format!("placing {}", path.display()))?;
-    std::fs::rename(&written, binary_fingerprint_path(path))?;
-    Ok(())
 }
 
 impl DuckDb {
@@ -499,12 +383,7 @@ fn run(
     if statement.is_empty() {
         bail!("give a SQL statement");
     }
-    // a scratch folder of this call's own: two calls never share one
-    static CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let scratch = std::env::temp_dir().join(format!("tad-sql-{}-{call}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&scratch);
-    std::fs::create_dir_all(&scratch)?;
+    let scratch = CallFolder::new()?;
     let mut script = load_script(dir, dir, d);
     script.push_str(statement);
     script.push_str(";\n");
@@ -512,13 +391,42 @@ fn run(
         script.push_str(&format!(
             "COPY {} TO {} (FORMAT json);\n",
             name(table),
-            text(&scratch.join(format!("{table}.json")).to_string_lossy())
+            text(&scratch.join(&format!("{table}.json")).to_string_lossy())
         ));
     }
-    let printed = engine.run(&script, format);
-    let result = printed.and_then(|printed| keep(dir, d, &scratch, printed, may_change));
-    let _ = std::fs::remove_dir_all(&scratch);
-    result
+    let printed = engine.run(&script, format)?;
+    keep(dir, d, scratch.path(), printed, may_change)
+}
+
+/// A folder of one call's own, where the engine copies the tables back to: two calls never share one, and
+/// it is removed whenever the call ends - done, refused, failed or panicked.
+struct CallFolder(PathBuf);
+
+impl CallFolder {
+    fn new() -> Result<CallFolder> {
+        static CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("tad-sql-{}-{call}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).with_context(|| format!("making {}", dir.display()))?;
+        Ok(CallFolder(dir))
+    }
+
+    /// The folder itself.
+    fn path(&self) -> &Path {
+        &self.0
+    }
+
+    /// A path of `name` in the folder.
+    fn join(&self, name: &str) -> PathBuf {
+        self.0.join(name)
+    }
+}
+
+impl Drop for CallFolder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 fn keep(
@@ -779,7 +687,6 @@ fields = [{ name = "id", type = "string", required = true }, { name = "text", ty
         assert!(DUCKDB_ARCHIVES
             .iter()
             .all(|(_, _, f)| f.len() == 64 && f.chars().all(|c| c.is_ascii_hexdigit())));
-        assert_eq!(hex(&[0, 255, 16]), "00ff10");
         assert!(engine_path(None).ends_with(format!("duckdb-{DUCKDB_VERSION}/duckdb")));
         assert_eq!(
             engine_path(Some(Path::new("/h"))),
@@ -789,25 +696,86 @@ fields = [{ name = "id", type = "string", required = true }, { name = "text", ty
         );
     }
 
-    /// A whole install is a binary whose SHA-256 is the one written beside it; one cut short, or with no
-    /// fingerprint written, is not, and is installed again (backlog engine-install-race).
+    /// What a run leaves behind, whichever way it ends: the folder of its own, where the engine is told to
+    /// copy the tables, is gone. The engine here notes that folder, then ends as it is told to.
+    struct Ends {
+        how: Ending,
+        folder: std::cell::RefCell<Option<PathBuf>>,
+    }
+
+    enum Ending {
+        Fails,
+        Panics,
+        /// Gives every table back empty: the rows that were there are changes, which a query refuses.
+        GivesBackNothing,
+        /// Gives every table back as the file in this folder has it: nothing changes, and the run is done.
+        GivesBackAsItWas(PathBuf),
+    }
+
+    impl SqlEngine for Ends {
+        fn run(&self, script: &str, _format: &str) -> Result<String> {
+            let copies: Vec<&str> = script.lines().filter(|l| l.starts_with("COPY ")).collect();
+            let first = copies.first().context("a copy")?;
+            let path = Path::new(first.split('\'').nth(1).context("a path")?);
+            let folder = path.parent().context("a folder")?;
+            assert!(folder.is_dir(), "the run's folder is there while it runs");
+            *self.folder.borrow_mut() = Some(folder.to_path_buf());
+            match &self.how {
+                Ending::Fails => bail!("the engine said no"),
+                Ending::Panics => panic!("the engine fell over"),
+                Ending::GivesBackNothing => Ok(String::new()),
+                Ending::GivesBackAsItWas(from) => {
+                    for copy in copies {
+                        let table = copy.split('"').nth(1).context("a table")?;
+                        let to = copy.split('\'').nth(1).context("a path")?;
+                        std::fs::copy(from.join(format!("{table}.json")), to)?;
+                    }
+                    Ok("printed\n".into())
+                }
+            }
+        }
+    }
+
     #[test]
-    fn only_a_binary_with_its_fingerprint_beside_it_is_installed() {
-        let d = std::env::temp_dir().join(format!("tad-installed-{}", unique()));
-        std::fs::create_dir_all(&d).unwrap();
-        let binary = d.join("duckdb");
-        assert!(!installed(&binary));
-        std::fs::write(&binary, b"a whole binary").unwrap();
-        assert!(!installed(&binary));
-        std::fs::write(
-            binary_fingerprint_path(&binary),
-            sha256_of(&binary).unwrap(),
-        )
-        .unwrap();
-        assert!(installed(&binary));
-        std::fs::write(&binary, b"a whole bin").unwrap();
-        assert!(!installed(&binary));
-        std::fs::remove_dir_all(&d).unwrap();
+    fn a_run_that_completes_leaves_no_folder_behind() {
+        let (dir, d) = data();
+        let engine = Ends {
+            how: Ending::GivesBackAsItWas(dir.clone()),
+            folder: Default::default(),
+        };
+        let o = query(&dir, &d, "SELECT 1", &engine, "csv").unwrap();
+        assert_eq!(o.printed, "printed\n");
+        let folder = engine.folder.take().expect("the engine ran");
+        assert!(!folder.exists(), "{} was left behind", folder.display());
+    }
+
+    #[test]
+    fn a_run_that_fails_leaves_no_folder_behind() {
+        let (dir, d) = data();
+        for how in [Ending::Fails, Ending::GivesBackNothing] {
+            let engine = Ends {
+                how,
+                folder: Default::default(),
+            };
+            assert!(query(&dir, &d, "SELECT 1", &engine, "csv").is_err());
+            let folder = engine.folder.take().expect("the engine ran");
+            assert!(!folder.exists(), "{} was left behind", folder.display());
+        }
+    }
+
+    #[test]
+    fn a_run_that_panics_leaves_no_folder_behind() {
+        let (dir, d) = data();
+        let engine = Ends {
+            how: Ending::Panics,
+            folder: Default::default(),
+        };
+        let ended = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = query(&dir, &d, "SELECT 1", &engine, "csv");
+        }));
+        assert!(ended.is_err(), "the engine panicked");
+        let folder = engine.folder.take().expect("the engine ran");
+        assert!(!folder.exists(), "{} was left behind", folder.display());
     }
 
     /// The parse check on the pinned DuckDB (land-check installs it): what parses, what does not, and that

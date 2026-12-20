@@ -3,7 +3,7 @@
 //! installed the way tad's DuckDB is - into tad's own folder, downloaded and checked by fingerprint,
 //! renamed into place whole - but on first use by `tad fmt`, not by `tad engine`. Its code is never in tad:
 //! a pinned, fingerprinted subprocess (decision 2026-12-11-sql-laid-out-by-sql-formatter).
-use crate::sql::{download, home, installed, place, Scratch};
+use crate::tools::{download, home, installed, place, Scratch};
 use anyhow::{bail, Context, Result};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -25,7 +25,7 @@ const SQL_FORMATTER_ASSETS: [(&str, &str, &str); 2] = [
     ),
 ];
 
-/// Where tad's own sql-formatter lives once installed, under `tad_home` (see [`crate::sql`]'s home).
+/// Where tad's own sql-formatter lives once installed, under `tad_home` (see `tools::home`).
 pub fn formatter_path(tad_home: Option<&Path>) -> PathBuf {
     home(tad_home)
         .join(format!("sql-formatter-{SQL_FORMATTER_VERSION}"))
