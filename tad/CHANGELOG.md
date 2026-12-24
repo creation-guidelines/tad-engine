@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.20.0](https://github.com/creation-guidelines/tad-engine/compare/tad-v0.19.1...tad-v0.20.0) (2026-12-24)
+
+
+### ⚠ BREAKING CHANGES
+
+* library functions now take &Base where they took paths - tad::view::{build, manifest, scratch_folder} and tad::fmt::fmt; tad::statements::RESERVED is gone (statements::reserved()); tad::init::files returns String paths; tad::contract is new public surface. No caller outside tad-engine uses these (checked across ~/Projects). The tad CLI, the layout on disk and tad::{Declaration, check, set, sql::*} are unchanged.
+
+### Features
+
+* tad check parses and binds every named statement ([#178](https://github.com/creation-guidelines/tad-engine/issues/178)) ([4758079](https://github.com/creation-guidelines/tad-engine/commit/4758079661c50a27e93761b1c420022d66a70934))
+
+
+### Bug Fixes
+
+* a table tad cannot read is an error, never read as empty ([#176](https://github.com/creation-guidelines/tad-engine/issues/176)) ([22034d1](https://github.com/creation-guidelines/tad-engine/commit/22034d18c8c7cf96bc5095985e6150df24028852))
+
+
+### Code Refactoring
+
+* a base's layout has one owner, base.rs; every module asks it ([#174](https://github.com/creation-guidelines/tad-engine/issues/174)) ([fd6db66](https://github.com/creation-guidelines/tad-engine/commit/fd6db664fe23ae53571aee0cc25918f52b975ddb))
+
 ## [0.19.1](https://github.com/creation-guidelines/tad-engine/compare/tad-v0.19.0...tad-v0.19.1) (2026-12-12)
 
 
