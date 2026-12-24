@@ -64,7 +64,11 @@ pub fn run(call: Call) -> Result<Finished> {
     let said = match call {
         Call::Init { dir } => init::run(&dir)?,
         Call::Declare { from_sql } => declare::run(&from_sql)?,
-        Call::Check { base, declared } => check::run(&base, declared)?,
+        Call::Check {
+            base,
+            declared,
+            tools,
+        } => check::run(&base, declared, &tools)?,
         Call::Canon { base } => canon::run(&base)?,
         Call::View(view) => return view::run(view),
         Call::Export {

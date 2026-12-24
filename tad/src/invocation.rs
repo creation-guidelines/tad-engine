@@ -30,6 +30,7 @@ pub enum Call {
     Check {
         base: Base,
         declared: Declared,
+        tools: Tools,
     },
     Canon {
         base: Base,
@@ -201,6 +202,7 @@ impl Reading<'_> {
                     _ => Declared::InTables,
                 },
                 base: self.base(),
+                tools: self.tools(),
             },
             Command::Canon => Call::Canon { base: self.base() },
             Command::View => Call::View(self.view()?),

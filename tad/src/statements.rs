@@ -18,6 +18,8 @@
 //! (comma-separated). A parameter is required unless it has `?` or a default. In the body, `$NAME`
 //! stands for the value, written by tad as a SQL literal of its type - never spliced as text - and
 //! never inside a quoted string or a comment.
+pub mod check;
+
 use crate::base::Base;
 pub use crate::base::Kind;
 use crate::contract::Command;
@@ -395,17 +397,31 @@ impl Statement {
     }
 
     /// The body with every parameter written as a stand-in literal of its type: the statement as the engine
-    /// is given it, whatever the values, for a check of its syntax alone (tad fmt's parse check).
+    /// is given it, whatever the values, for a check of its syntax and names (tad fmt, tad check).
     pub fn with_stand_ins(&self) -> Result<String> {
+        self.stand_ins(|ty| match ty {
+            Type::String | Type::List => "x",
+            Type::Integer | Type::Number => "0",
+            Type::Boolean => "true",
+            Type::Date => "2000-01-01",
+        })
+    }
+
+    /// As [`Statement::with_stand_ins`] with other values, the lines the same: what DuckDB says of the one and
+    /// not of the other is of the value, not of the statement.
+    pub(crate) fn with_other_stand_ins(&self) -> Result<String> {
+        self.stand_ins(|ty| match ty {
+            Type::String | Type::List => "y",
+            Type::Integer | Type::Number => "1",
+            Type::Boolean => "false",
+            Type::Date => "2001-02-03",
+        })
+    }
+
+    fn stand_ins(&self, stand_in: impl Fn(Type) -> &'static str) -> Result<String> {
         let mut values = BTreeMap::new();
         for p in &self.params {
-            let stand_in = match p.ty {
-                Type::String | Type::List => "x",
-                Type::Integer | Type::Number => "0",
-                Type::Boolean => "true",
-                Type::Date => "2000-01-01",
-            };
-            values.insert(p.key(), literal(p.ty, stand_in)?);
+            values.insert(p.key(), literal(p.ty, stand_in(p.ty))?);
         }
         substitute(&self.body, &values)
     }
@@ -445,65 +461,110 @@ fn substitute(body: &str, values: &BTreeMap<String, String>) -> Result<String> {
     let c: Vec<char> = body.chars().collect();
     let mut out = String::with_capacity(body.len());
     let mut i = 0;
-    let until = |from: usize, end: &str| -> usize {
-        let e: Vec<char> = end.chars().collect();
-        let mut j = from;
-        while j < c.len() {
-            if c[j..].starts_with(&e) {
-                return j + e.len();
-            }
-            j += 1;
-        }
-        c.len()
-    };
     while i < c.len() {
-        let ch = c[i];
-        let next = c.get(i + 1).copied();
-        let end = match (ch, next) {
-            ('\'', _) => {
-                // a quoted string: '' inside is a quote
-                let mut j = i + 1;
-                loop {
-                    match c.get(j) {
-                        None => break c.len(),
-                        Some('\'') if c.get(j + 1) == Some(&'\'') => j += 2,
-                        Some('\'') => break j + 1,
-                        _ => j += 1,
-                    }
-                }
+        if let Some(end) = quoted_end(&c, i) {
+            out.extend(&c[i..end]);
+            i = end;
+        } else if c[i] == '$' && c.get(i + 1).is_some_and(char::is_ascii_lowercase) {
+            let mut j = i + 1;
+            while j < c.len() && (c[j].is_ascii_lowercase() || c[j].is_ascii_digit() || c[j] == '_')
+            {
+                j += 1;
             }
-            ('"', _) => until(i + 1, "\""),
-            ('-', Some('-')) => until(i + 2, "\n"),
-            ('/', Some('*')) => until(i + 2, "*/"),
-            ('$', Some('$')) => until(i + 2, "$$"),
-            ('$', Some(n)) if n.is_ascii_lowercase() => {
-                let mut j = i + 1;
-                while j < c.len()
-                    && (c[j].is_ascii_lowercase() || c[j].is_ascii_digit() || c[j] == '_')
-                {
-                    j += 1;
-                }
-                let name: String = c[i + 1..j].iter().collect();
-                match values.get(&name) {
-                    Some(v) => out.push_str(v),
-                    None => bail!(
-                        "${name} is used but not declared in the header (-- --{} TYPE)",
-                        name.replace('_', "-")
-                    ),
-                }
-                i = j;
-                continue;
+            let name: String = c[i + 1..j].iter().collect();
+            match values.get(&name) {
+                Some(v) => out.push_str(v),
+                None => bail!(
+                    "${name} is used but not declared in the header (-- --{} TYPE)",
+                    name.replace('_', "-")
+                ),
             }
-            _ => {
-                out.push(ch);
-                i += 1;
-                continue;
-            }
-        };
-        out.extend(&c[i..end]);
-        i = end;
+            i = j;
+        } else {
+            out.push(c[i]);
+            i += 1;
+        }
     }
     Ok(out)
+}
+
+/// The quote that carries a string over a line, if one does, after the string closed before `c[from]`: only
+/// white space and `--` comments between them, a line's end among it.
+fn continued(c: &[char], from: usize) -> Option<usize> {
+    let mut i = from;
+    let mut over_a_line = false;
+    loop {
+        match *c.get(i)? {
+            '\n' | '\r' => over_a_line = true,
+            ' ' | '\t' | '\x0c' => {}
+            '-' if c.get(i + 1) == Some(&'-') => {
+                i = quoted_end(c, i)?;
+                over_a_line = true;
+                continue;
+            }
+            '\'' => return over_a_line.then_some(i),
+            _ => return None,
+        }
+        i += 1;
+    }
+}
+
+/// Where the quoted text or the comment that begins at `c[i]` ends, if one begins there: the index after it,
+/// the end of `c` where it is not closed. The one reading of DuckDB's quoting tad has - for writing `$NAME`
+/// and for splitting statements (tad check) - held to DuckDB's by check's tests.
+fn quoted_end(c: &[char], i: usize) -> Option<usize> {
+    let at = |j: usize| c.get(j).copied();
+    let in_a_word = |j: usize| c[j].is_alphanumeric() || c[j] == '_';
+    let after = |from: usize, end: &[char]| {
+        (from..c.len())
+            .find(|&j| c[j..].starts_with(end))
+            .map_or(c.len(), |j| j + end.len())
+    };
+    Some(match (c[i], at(i + 1)) {
+        ('\'', _) => {
+            // '' inside is a quote; E'...' takes backslash escapes too
+            let escapes = i > 0 && matches!(c[i - 1], 'e' | 'E') && (i < 2 || !in_a_word(i - 2));
+            let mut j = i + 1;
+            loop {
+                match at(j) {
+                    None => break c.len(),
+                    Some('\\') if escapes => j += 2,
+                    Some('\'') if at(j + 1) == Some('\'') => j += 2,
+                    // carried over a line it is one string, and keeps its escapes
+                    Some('\'') => match continued(c, j + 1).filter(|_| escapes) {
+                        Some(quote) => j = quote + 1,
+                        None => break j + 1,
+                    },
+                    _ => j += 1,
+                }
+            }
+        }
+        ('"', _) => after(i + 1, &['"']),
+        ('-', Some('-')) => (i + 2..c.len())
+            .find(|&j| matches!(c[j], '\n' | '\r'))
+            .map_or(c.len(), |j| j + 1),
+        ('/', Some('*')) => {
+            // block comments nest
+            let (mut j, mut depth) = (i + 2, 1);
+            while depth > 0 && j < c.len() {
+                match (c[j], at(j + 1)) {
+                    ('*', Some('/')) => (j, depth) = (j + 2, depth - 1),
+                    ('/', Some('*')) => (j, depth) = (j + 2, depth + 1),
+                    _ => j += 1,
+                }
+            }
+            j
+        }
+        // $$...$$ and $tag$...$tag$; never $1, nor a '$' inside a word
+        ('$', _) if i == 0 || !in_a_word(i - 1) => {
+            let tag_end = (i + 1..c.len()).find(|&j| !in_a_word(j))?;
+            if c[tag_end] != '$' || at(i + 1).is_some_and(|n| n.is_ascii_digit()) {
+                return None;
+            }
+            after(tag_end + 1, &c[i..=tag_end])
+        }
+        _ => return None,
+    })
 }
 
 #[cfg(test)]

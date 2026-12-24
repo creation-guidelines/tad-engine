@@ -57,7 +57,7 @@ pub fn program<'a>(commands: &'a [generate::Command<'a>], date: &'a str) -> Prog
             ("0", "done"),
             (
                 "1",
-                "the data does not check out, or a statement was refused - nothing was kept",
+                "the data does not check out, a named statement does not parse or bind (check), or a statement was refused - nothing was kept",
             ),
             ("2", "the invocation is wrong"),
         ],
@@ -142,13 +142,13 @@ impl Command {
     pub const fn summary(self) -> &'static str {
         match self {
             Command::Init => "Start a bare database in DIR: the declaration, data/, tad pinned to this release, and the check CI runs (nothing is written where one is there)",
-            Command::Check => "Check every row of every declared table, and the rules across tables",
+            Command::Check => "Check every row of every declared table, the rules across tables, and every named statement (queries/ and records/): each parsed and bound by DuckDB against the declared tables, none of it run",
             Command::Canon => "Rewrite every table in canonical form, only when the data checks out",
             Command::Set => "Add or update one row, checked: set TABLE --key K --set FIELD=VALUE ... (a change that would break a rule is not kept)",
             Command::Sql => "Ask the data in SQL (DuckDB): a query changes nothing; a change is kept only if every rule still holds",
             Command::Query => "Run a named query, queries/NAME.sql: query NAME --PARAM VALUE ... (short: q); it reads and changes nothing",
             Command::Record => "Run a named record, records/NAME.sql: record NAME --PARAM VALUE ... (short: r); what it writes is kept only if every rule holds",
-            Command::Fmt => "Lay out the base's .sql files (queries/ and records/) canonically with a pinned sql-formatter, under the style file .sql-formatter.json in each folder (written where there is none); a file is written only where its new layout still parses in DuckDB (the formatter's own output is checked); it never refuses: what it cannot lay out it says and leaves as it is",
+            Command::Fmt => "Lay out the base's .sql files (queries/ and records/) canonically with a pinned sql-formatter, under the style file .sql-formatter.json in each folder (written where there is none); a file is written only where its new layout still parses in DuckDB (the formatter's own output is checked); it never refuses: what it cannot lay out it says and leaves as it is (tad check is what refuses a statement that does not parse)",
             Command::Statements => "The named statements this place keeps, with their parameters; statements queries|records prints their names alone",
             Command::View => "View the base on the web: view build DIR writes a static folder - its tables as they are, a manifest, a page - that any static host serves and the reader's browser asks with DuckDB-Wasm (tables, rows, links, named queries, free SQL; read-only), the engine from a CDN or, with --engine local, in the folder; view serve [DIR] shows a folder on this machine (default: the base, built)",
             Command::Export => "Write the base as one database file any tool opens, with the keys tables.toml declares: export sqlite FILE carries each table's PRIMARY KEY and a FOREIGN KEY for each declared reference and each table it names - declared, not enforced (the rows go in with foreign keys off; a reference into a table keyed by several fields points at its id, unique only with the rest of the key); export duckdb FILE carries the PRIMARY KEYs alone, since DuckDB enforces foreign keys and refuses such ones. A list, or a text holding several ids, is never a key. FILE is replaced only once the new one is whole",
@@ -213,7 +213,7 @@ contract! {
     TAD_HOME: String, Command = Input {
         key:         "tad_home",
         ty:          Type::Path,
-        subcommands: &[Command::Engine, Command::Sql, Command::Query, Command::Record, Command::Fmt, Command::View, Command::Export],
+        subcommands: &[Command::Check, Command::Engine, Command::Sql, Command::Query, Command::Record, Command::Fmt, Command::View, Command::Export],
         env:         Some(Env::new("TAD_HOME")),
         summary:     "Where tad keeps what it installs for itself, its DuckDB, its sql-formatter and the viewer's engine (default: $XDG_DATA_HOME/tad, else ~/.local/share/tad)",
         ..Input::EMPTY
@@ -233,9 +233,9 @@ contract! {
     TAD_DUCKDB: String, Command = Input {
         key:         "tad_duckdb",
         ty:          Type::Path,
-        subcommands: &[Command::Sql, Command::Query, Command::Record, Command::Export, Command::Fmt],
+        subcommands: &[Command::Check, Command::Sql, Command::Query, Command::Record, Command::Export, Command::Fmt],
         env:         Some(Env::new("TAD_DUCKDB")),
-        summary:     "The DuckDB binary tad runs (default: tad's own, installed by tad engine, else duckdb on the PATH; tad fmt, which asks it whether a new layout parses, takes no other on the PATH and installs tad's own the first time a file would change)",
+        summary:     "The DuckDB binary tad runs (default: tad's own, installed by tad engine, else duckdb on the PATH; tad check and tad fmt, which ask it whether statements parse and bind, take no other on the PATH and install tad's own when it is needed)",
         ..Input::EMPTY
     };
 

@@ -90,15 +90,8 @@ struct DuckDbWhenNeeded<'a> {
 
 impl SqlParser for DuckDbWhenNeeded<'_> {
     fn parse(&self, script: &str) -> Result<Parsed> {
-        // the one TAD_DUCKDB names, else tad's own, pinned - never another on the PATH: the check rests on how
-        // the pinned DuckDB parses a -c script (all of it before any of it runs) and names its parser's errors
-        let engine = self.engine.get_or_init(|| match self.named {
-            Some(named) => Ok(DuckDb {
-                binary: named.to_path_buf(),
-            }),
-            None => crate::sql::install_engine(self.tad_home)
-                .map(|binary| DuckDb { binary })
-                .map_err(|e| format!("{e:#}")),
+        let engine = self.engine.get_or_init(|| {
+            DuckDb::pinned(self.named, self.tad_home).map_err(|e| format!("{e:#}"))
         });
         match engine {
             Ok(duckdb) => duckdb.parse(script),

@@ -107,7 +107,10 @@ fn a_bare_init_writes_exactly_these_files() {
 fn check_canon_and_set_read_and_write_data_table_json_and_nothing_else() {
     let s = base("rows");
     let before = s.files();
-    assert_eq!(s.tad(&["check"]).0, "all is well: 1 tables, 1 rows\n");
+    assert_eq!(
+        s.tad(&["check"]).0,
+        "all is well: 1 tables, 1 rows, 2 statements\n"
+    );
     assert_eq!(s.tad(&["canon"]).0, "canonical now: items\n");
     assert_eq!(
         s.read("data/items.json"),
@@ -130,10 +133,13 @@ fn check_canon_and_set_read_and_write_data_table_json_and_nothing_else() {
         s.0.join("elsewhere/items.json"),
     )
     .unwrap();
-    assert_eq!(s.tad(&["check"]).0, "all is well: 1 tables, 0 rows\n");
+    assert_eq!(
+        s.tad(&["check"]).0,
+        "all is well: 1 tables, 0 rows, 2 statements\n"
+    );
     assert_eq!(
         s.tad(&["check", "--data", "elsewhere"]).0,
-        "all is well: 1 tables, 2 rows\n"
+        "all is well: 1 tables, 2 rows, 2 statements\n"
     );
 }
 
