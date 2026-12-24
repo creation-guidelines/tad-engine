@@ -9,6 +9,7 @@ use crate::tools::{download, home, installed, place, run_program, Scratch};
 use crate::whole::write_whole;
 use crate::{canonical_line, check, Declaration, Table};
 use anyhow::{bail, Context, Result};
+use serde::Deserialize;
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 
@@ -185,55 +186,146 @@ pub trait SqlParser {
 /// What the first statement of a parse check fails with, on purpose.
 const PARSED_MARK: &str = "tad: the script parses, and none of it was run";
 
-/// The largest script the parse check passes on DuckDB's command line, under Linux's 128 KiB for one
-/// argument, with room for the mark.
-const PARSE_LIMIT: usize = 120 * 1024;
+/// The largest script passed on DuckDB's command line, under Linux's 128 KiB for one argument, with room
+/// for a parse check's mark.
+const ARGUMENT_LIMIT: usize = 120 * 1024;
 
-impl SqlParser for DuckDb {
-    /// DuckDB parses the whole of a `-c` script before it runs any of it: a script that does not parse fails
-    /// on its parser's error, and one that does stops at its first statement, put there to fail - so nothing
-    /// of the script runs (no COPY writes, no ATTACH opens). An empty in-memory database, and no init file.
-    fn parse(&self, script: &str) -> Result<Parsed> {
+/// Why DuckDB stopped a script, as its errors in JSON say it.
+#[derive(Debug, Deserialize)]
+pub struct EngineError {
+    /// DuckDB's exception type: `Parser`, `Binder`, `Catalog`, `IO`, `Invalid Input`, ...
+    #[serde(rename = "exception_type")]
+    pub kind: String,
+    #[serde(rename = "exception_message")]
+    pub message: String,
+    position: Option<String>,
+}
+
+impl EngineError {
+    /// What DuckDB says of where it stopped: from the parser characters from the script's start, from the
+    /// rest bytes.
+    fn position(&self) -> Option<usize> {
+        self.position.as_deref().and_then(|p| p.parse().ok())
+    }
+
+    /// Where in `script` it stopped, in characters from its start, where DuckDB says.
+    pub fn position_in(&self, script: &str) -> Option<usize> {
+        let at = self.position()?;
+        if self.kind == "Parser" {
+            Some(at)
+        } else {
+            Some(script.get(..at)?.chars().count())
+        }
+    }
+
+    /// Whether it says a name or a type is not there or does not fit: what binding a statement finds wrong
+    /// with it. Not so where the name is of an extension that was not loaded.
+    pub fn is_of_a_name_or_type(&self) -> bool {
+        matches!(self.kind.as_str(), "Binder" | "Catalog")
+            && !self.message.contains("but it exists in the ")
+    }
+
+    /// The type and the message's first line, cut short (it quotes the token it stopped at, which may be a
+    /// long string): `Binder Error: Referenced column "x" not found in FROM clause!`.
+    pub fn reason(&self) -> String {
+        let first: String = self
+            .message
+            .lines()
+            .next()
+            .unwrap_or_default()
+            .chars()
+            .take(200)
+            .collect();
+        format!("{} Error: {first}", self.kind)
+    }
+}
+
+impl DuckDb {
+    /// The DuckDB a check of syntax and binding asks: the one TAD_DUCKDB names, else tad's own, pinned,
+    /// installed when it is not there - never another on the PATH: the checks rest on how the pinned DuckDB
+    /// parses a -c script (all of it before any of it runs) and names its errors.
+    pub fn pinned(named: Option<&Path>, tad_home: Option<&Path>) -> Result<DuckDb> {
+        let binary = match named {
+            Some(named) => named.to_path_buf(),
+            None => install_engine(tad_home)?,
+        };
+        Ok(DuckDb { binary })
+    }
+
+    /// Runs a script given whole on the command line, in an empty database in memory, with no init file:
+    /// DuckDB parses all of it before it runs any of it (a dot-command is a parse error there, never run).
+    /// `None` where it ran to its end, else why it stopped.
+    pub fn attempt(&self, script: &str) -> Result<Option<EngineError>> {
         // a -c script is one argument, and Linux takes at most 128 KiB in one (MAX_ARG_STRLEN); stdin is no
         // way round it, as the CLI runs dot-commands it reads there
-        if script.len() > PARSE_LIMIT {
+        if script.len() > ARGUMENT_LIMIT {
             bail!(
-                "it is {} KiB, and DuckDB's parse check takes at most {} KiB on its command line",
+                "it is {} KiB, and DuckDB takes at most {} KiB on its command line",
                 script.len() / 1024,
-                PARSE_LIMIT / 1024
+                ARGUMENT_LIMIT / 1024
             );
         }
         if script.contains('\0') {
             bail!("it holds a NUL byte, which no command line can carry");
         }
         let out = std::process::Command::new(&self.binary)
-            .args(["-bail", "-init", "/dev/null", ":memory:", "-c"])
-            .arg(format!("SELECT error('{PARSED_MARK}');\n{script}"))
+            .args(["-bail", "-init", "/dev/null", ":memory:"])
+            .args(["-cmd", "SET errors_as_json=true", "-c", script])
             .output()
             .with_context(|| format!("starting {}", self.binary.display()))?;
+        if out.status.success() {
+            return Ok(None);
+        }
         let said = String::from_utf8_lossy(&out.stderr);
-        // the parser's error first: its context may quote the line that holds the mark
-        if let Some(at) = said.find("Parser Error") {
-            // its first line, cut short: it quotes the token it stopped at, which may be a long string
-            let first: String = said[at..]
-                .lines()
-                .next()
-                .unwrap_or_default()
-                .trim()
-                .chars()
-                .take(200)
-                .collect();
-            return Ok(Parsed::Fails(first));
+        let error = said.find('{').and_then(|at| {
+            serde_json::Deserializer::from_str(&said[at..])
+                .into_iter::<EngineError>()
+                .next()?
+                .ok()
+        });
+        match error {
+            Some(error) => Ok(Some(error)),
+            None => bail!(
+                "{} did not say why it stopped ({}): {}",
+                self.binary.display(),
+                out.status,
+                said.trim()
+            ),
         }
-        if said.contains(PARSED_MARK) {
-            return Ok(Parsed::Parses);
+    }
+}
+
+impl DuckDb {
+    /// The parser's error in `script`, if it has one, its position counted in `script`. DuckDB parses the
+    /// whole of a `-c` script before it runs any of it: a script that does not parse fails on its parser's
+    /// error, and one that does stops at its first statement, put there to fail - so nothing of the script
+    /// runs (no COPY writes, no ATTACH opens).
+    pub fn syntax_error(&self, script: &str) -> Result<Option<EngineError>> {
+        let mark = format!("SELECT error('{PARSED_MARK}');\n");
+        match self.attempt(&format!("{mark}{script}"))? {
+            Some(mut e) if e.kind == "Parser" => {
+                e.position = e
+                    .position()
+                    .and_then(|p| p.checked_sub(mark.chars().count()))
+                    .map(|p| p.to_string());
+                Ok(Some(e))
+            }
+            Some(e) if e.message == PARSED_MARK => Ok(None),
+            said => bail!(
+                "{} did not say whether it parses: {}",
+                self.binary.display(),
+                said.map_or_else(|| "it ran to its end".to_string(), |e| e.reason())
+            ),
         }
-        bail!(
-            "{} did not say whether it parses ({}): {}",
-            self.binary.display(),
-            out.status,
-            said.trim()
-        )
+    }
+}
+
+impl SqlParser for DuckDb {
+    fn parse(&self, script: &str) -> Result<Parsed> {
+        Ok(match self.syntax_error(script)? {
+            Some(e) => Parsed::Fails(e.reason()),
+            None => Parsed::Parses,
+        })
     }
 }
 
@@ -265,6 +357,28 @@ pub fn load_script(dir: &Path, named_by: &Path, d: &Declaration) -> String {
     load_script_keyed(dir, named_by, d, false)
 }
 
+/// The script that makes every declared table in the engine, empty: what a statement is bound against
+/// (tad check).
+pub(crate) fn schema_script(d: &Declaration) -> String {
+    d.tables
+        .iter()
+        .map(|(table, t)| create_table(table, t, false))
+        .collect()
+}
+
+fn create_table(table: &str, t: &Table, keyed: bool) -> String {
+    let mut columns: Vec<String> = t
+        .fields
+        .iter()
+        .map(|f| format!("{} {}", name(&f.name), duckdb_type(&f.ty)))
+        .collect();
+    if keyed && !t.key.is_empty() {
+        let key: Vec<String> = t.key.iter().map(|k| name(k)).collect();
+        columns.push(format!("PRIMARY KEY ({})", key.join(", ")));
+    }
+    format!("CREATE TABLE {} ({});\n", name(table), columns.join(", "))
+}
+
 /// As [`load_script`]; with `keyed`, each table with a declared key carries it as its PRIMARY KEY, which
 /// DuckDB enforces as the rows go in (tad export).
 pub(crate) fn load_script_keyed(
@@ -275,20 +389,7 @@ pub(crate) fn load_script_keyed(
 ) -> String {
     let mut s = String::new();
     for (table, t) in &d.tables {
-        let mut columns: Vec<String> = t
-            .fields
-            .iter()
-            .map(|f| format!("{} {}", name(&f.name), duckdb_type(&f.ty)))
-            .collect();
-        if keyed && !t.key.is_empty() {
-            let key: Vec<String> = t.key.iter().map(|k| name(k)).collect();
-            columns.push(format!("PRIMARY KEY ({})", key.join(", ")));
-        }
-        s.push_str(&format!(
-            "CREATE TABLE {} ({});\n",
-            name(table),
-            columns.join(", ")
-        ));
+        s.push_str(&create_table(table, t, keyed));
         let file = table_file(dir, table);
         if crate::rows::has_content(&file) {
             let spec: Vec<String> = t
@@ -381,7 +482,8 @@ fn run(
     let scratch = CallFolder::new()?;
     let mut script = load_script(dir, dir, d);
     script.push_str(statement);
-    script.push_str(";\n");
+    // on a line of its own: a statement that ends in a comment would take the ';' into it
+    script.push_str("\n;\n");
     for table in d.tables.keys() {
         script.push_str(&format!(
             "COPY {} TO {} (FORMAT json);\n",
@@ -870,7 +972,7 @@ fields = [{ name = "id", type = "string", required = true }, { name = "text", ty
         }
         // not a parser's error, so not known: never taken for parsing
         assert!(duckdb.parse("SELECT $1, $a;").is_err());
-        assert!(duckdb.parse(&"-".repeat(PARSE_LIMIT + 1)).is_err());
+        assert!(duckdb.parse(&"-".repeat(ARGUMENT_LIMIT + 1)).is_err());
         let _ = std::fs::remove_dir_all(&d);
     }
 }

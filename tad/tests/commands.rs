@@ -103,13 +103,19 @@ impl Said {
 fn check_says_all_is_well_or_each_problem_and_ends_with_one() {
     let b = Base::new("check");
     b.run(&["check"])
-        .is("all is well: 1 tables, 2 rows\n", "", 0);
-    b.run(&["check", "--tables=tables.toml"])
-        .is("all is well: 1 tables, 2 rows\n", "", 0);
-    b.run_in(Path::new("sub/deep"), &["check"])
-        .is("all is well: 1 tables, 2 rows\n", "", 0);
+        .is("all is well: 1 tables, 2 rows, 4 statements\n", "", 0);
+    b.run(&["check", "--tables=tables.toml"]).is(
+        "all is well: 1 tables, 2 rows, 4 statements\n",
+        "",
+        0,
+    );
+    b.run_in(Path::new("sub/deep"), &["check"]).is(
+        "all is well: 1 tables, 2 rows, 4 statements\n",
+        "",
+        0,
+    );
     b.run(&["check", "--from-sql", "schema.sql"]).is(
-        "items, line 2: the field note is not declared\n1 problems in 2 rows\n",
+        "items, line 2: the field note is not declared\n1 problems in 2 rows and 4 statements\n",
         "",
         1,
     );
@@ -127,7 +133,7 @@ fn check_says_all_is_well_or_each_problem_and_ends_with_one() {
     )
     .unwrap();
     b.run(&["check"]).is(
-        "items, line 2: id is required\nitems, line 3: status 'nope' is not one of: open, closed, new\n2 problems in 3 rows\n",
+        "items, line 2: id is required\nitems, line 3: status 'nope' is not one of: open, closed, new\n2 problems in 3 rows and 4 statements\n",
         "",
         1,
     );

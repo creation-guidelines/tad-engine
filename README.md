@@ -15,7 +15,7 @@ in one canonical form, and edits a row only when the result still checks out.
 
 ```
 tad init DIR                   # start a bare database: tables.toml, data/, tad pinned to this release, the check CI runs
-tad check                      # every row, and every rule across tables
+tad check                      # every row, every rule across tables, and every named statement parsed and bound
 tad canon                      # rewrite data/ in canonical form (only when it checks out)
 tad set TABLE --key ID --set field=value ...   # add or update one row, checked; nothing kept that breaks a rule
 tad sql "SELECT ..." [--file F]   # ask the data in SQL (DuckDB): a query changes nothing; a change is kept only if every rule holds
@@ -102,6 +102,27 @@ change, so a base laid out already needs none. It never refuses: a file the form
 comment would change or whose layout would not parse, a formatter that cannot be installed, a git that will not add -
 each is said, the file left as it is, and the exit is 0.
 A CI step that runs `tad fmt` and then checks `git diff` catches what was not committed (`tad init` writes one).
+It is no check of the statements: `tad check` is.
+
+## Checking the statements
+
+`tad check` checks the rows and then every `.sql` in `queries/` and `records/`: each file's header is read as
+`tad q` and `tad r` read it, each `$NAME` written as a stand-in literal of its type, and each of its statements
+parsed and bound by tad's DuckDB under `EXPLAIN` against the declared tables - nothing runs, but a `CREATE`,
+`ALTER` or `DROP` in the empty database in memory, so that what follows it can name what it makes. So a
+statement that does not parse, or that names a table, column or function that is not there, is a problem, named
+by file and line, and the exit is 1:
+
+```
+queries/author-waits.sql:14: Binder Error: Referenced column "waits_kind" not found in FROM clause!
+```
+
+While it binds, DuckDB may read or write no file, reach no network, read no environment and fetch no
+extension, so a check of a statement touches nothing. What cannot be bound without what the check does not have -
+a file the statement reads, a URL, an extension, a name a parameter chooses, or what a statement before it
+could not make for one of these reasons - is parsed only, and said on stderr (`parsed, not bound: ...`); it is
+no problem. A base with statements needs DuckDB for it (`TAD_DUCKDB`, else tad's pinned one, installed when it is not there); where there is
+none, the check fails rather than say all is well. A base with no statements needs none.
 
 ## The declaration
 
